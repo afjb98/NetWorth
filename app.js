@@ -861,7 +861,10 @@ function renderPositionsList() {
         meta = `${fmtNumber(pos.amount, 3)} ${pos.unit} (${fmtNumber(g, 2)} g Feingold)`;
       } else if (pos.type === 'etf') {
         const { price, source } = getEtfUnitPrice(pos);
-        meta = `${pos.ticker || '—'} • ${fmtNumber(pos.shares, 4)} Anteile • Kurs: ${price > 0 ? fmtEuro(price) : '—'} (${source})`;
+        const spText = pos.sparplan?.amountEur > 0
+          ? ` • Sparplan: ${fmtEuro(pos.sparplan.amountEur)}/Monat (am ${pos.sparplan.dayOfMonth}.)`
+          : '';
+        meta = `${pos.ticker || '—'} • ${fmtNumber(pos.shares, 4)} Anteile • Kurs: ${price > 0 ? fmtEuro(price) : '—'} (${source})${spText}`;
       } else if (pos.type === 'btc') {
         const btcAmt = getBtcAmount(pos);
         meta = `${fmtNumber(btcAmt, 6)} BTC (${fmtNumber(Math.round(btcAmt * SATS_PER_BTC), 0)} Sats)`;
@@ -1007,6 +1010,8 @@ window.openEditPosition = function (id) {
     document.getElementById('etfShares').value = pos.shares ?? '';
     document.getElementById('etfIsin').value = pos.isin || '';
     document.getElementById('etfManualPrice').value = pos.manualPrice ?? '';
+    document.getElementById('etfSparplanAmount').value = pos.sparplan?.amountEur || '';
+    document.getElementById('etfSparplanDay').value = pos.sparplan?.dayOfMonth || 1;
   } else if (pos.type === 'btc') {
     document.getElementById('btcAmount').value = pos.amount ?? '';
     document.getElementById('btcUnit').value = pos.unit || 'btc';
@@ -1042,6 +1047,20 @@ function handlePositionSubmit(e) {
     payload.isin = document.getElementById('etfIsin').value.trim().toUpperCase();
     const mp = document.getElementById('etfManualPrice').value;
     payload.manualPrice = mp !== '' ? Number(mp) : null;
+
+    const spAmt = Number(document.getElementById('etfSparplanAmount').value) || 0;
+    const spDay = Math.min(28, Math.max(1, parseInt(document.getElementById('etfSparplanDay').value, 10) || 1));
+    if (spAmt > 0) {
+      const existing = id ? state.positions.find(p => p.id === id) : null;
+      const prevLastBooked = existing?.sparplan?.lastBookedYm;
+      payload.sparplan = {
+        amountEur: spAmt,
+        dayOfMonth: spDay,
+        lastBookedYm: prevLastBooked || getInitialLastBookedYm(spDay)
+      };
+    } else {
+      payload.sparplan = null;
+    }
   } else if (type === 'btc') {
     payload.amount = Number(document.getElementById('btcAmount').value) || 0;
     payload.unit = document.getElementById('btcUnit').value;
@@ -1110,6 +1129,80 @@ function importPokemonJson(file) {
 }
 
 // ============================================================
+// Automatic Sparplan Engine
+// ============================================================
+function formatYm(year, month1to12) {
+  return `${year}-${String(month1to12).padStart(2, '0')}`;
+}
+
+function getInitialLastBookedYm(dayOfMonth) {
+  const now = new Date();
+  let y = now.getFullYear();
+  let m = now.getMonth() + 1;
+  if (now.getDate() < dayOfMonth) {
+    m -= 1;
+    if (m === 0) {
+      m = 12;
+      y -= 1;
+    }
+  }
+  return formatYm(y, m);
+}
+
+function nextYm(ym) {
+  const [yStr, mStr] = ym.split('-');
+  let y = Number(yStr);
+  let m = Number(mStr) + 1;
+  if (m > 12) {
+    m = 1;
+    y += 1;
+  }
+  return formatYm(y, m);
+}
+
+function processSparplans() {
+  const now = new Date();
+  const curY = now.getFullYear();
+  const curM = now.getMonth() + 1;
+  const curD = now.getDate();
+  const maxEligibleYm = curD >= 1 ? formatYm(curY, curM) : null;
+  if (!maxEligibleYm) return;
+
+  let changed = false;
+  const bookedMsgs = [];
+
+  for (const pos of state.positions) {
+    if (pos.type !== 'etf' || !pos.sparplan || !(pos.sparplan.amountEur > 0)) continue;
+    const day = Math.min(28, Math.max(1, Number(pos.sparplan.dayOfMonth) || 1));
+    const { price } = getEtfUnitPrice(pos);
+    if (!(price > 0)) continue;
+
+    let cursor = pos.sparplan.lastBookedYm || getInitialLastBookedYm(day);
+    let safety = 0;
+
+    while (safety < 24) {
+      safety++;
+      const candidate = nextYm(cursor);
+      const [cy, cm] = candidate.split('-').map(Number);
+      const isDue = cy < curY || (cy === curY && (cm < curM || (cm === curM && curD >= day)));
+      if (!isDue) break;
+
+      const addedShares = pos.sparplan.amountEur / price;
+      pos.shares = Number(((Number(pos.shares) || 0) + addedShares).toFixed(4));
+      pos.sparplan.lastBookedYm = candidate;
+      cursor = candidate;
+      changed = true;
+      bookedMsgs.push(`${pos.name}: +${fmtNumber(addedShares, 4)} Ant.`);
+    }
+  }
+
+  if (changed) {
+    saveLocalState();
+    showToast(`Sparplan gebucht (${bookedMsgs.join(', ')})`, 4800);
+  }
+}
+
+// ============================================================
 // Bootstrap & Event Wiring
 // ============================================================
 async function refreshAllData() {
@@ -1118,6 +1211,7 @@ async function refreshAllData() {
     syncNetWorthFromCloud(),
     fetchPokemonPortfolioReadOnly()
   ]);
+  processSparplans();
   recordSnapshot(false);
   renderAll();
 }

@@ -220,6 +220,16 @@
             <span>Manueller Kurs in EUR (optional, falls Ticker fehlt)</span>
             <input id="etfManualPrice" type="number" step="any" min="0" placeholder="Leer lassen für Auto-Kurs" />
           </label>
+          <div class="two-col">
+            <label class="field">
+              <span>Sparplan €/Monat (optional)</span>
+              <input id="etfSparplanAmount" type="number" step="any" min="0" placeholder="z. B. 100" />
+            </label>
+            <label class="field">
+              <span>Ausführungstag (1–28)</span>
+              <input id="etfSparplanDay" type="number" step="1" min="1" max="28" value="1" />
+            </label>
+          </div>
         </div>
 
         <!-- BTC fields -->
