@@ -33,5 +33,6 @@ jobs:
             echo "No price changes."
           else
             git commit -m "chore: update market prices"
+            git pull --rebase
             git push
           fi
