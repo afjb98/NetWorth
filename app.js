@@ -75,16 +75,18 @@ let state = {
 let marketRates = {
   goldEurPerGram: null,
   goldEurPerOz: null,
+  goldPeriods: {},
   goldChangePct: null,
   goldPrevClose: null,
   goldSparkline: [],
   goldSource: null,
   btcEur: null,
+  btcPeriods: {},
   btcChangePct: null,
   btcPrevClose: null,
   btcSparkline: [],
   btcSource: null,
-  etfs: {}, // ticker -> { price, prevClose, changePct, sparkline, name, updatedAt }
+  etfs: {}, // ticker -> { price, periods, prevClose, changePct, sparkline, name, updatedAt }
   fileUpdatedAt: null
 };
 
@@ -101,6 +103,7 @@ let pokemonState = {
 
 let activeTab = 'all';
 let activeRange = 'ALL';
+let activePerfRange = '1T';
 let authMode = 'login'; // 'login' | 'signup'
 let netWorthVaultMissing = false;
 let cloudSyncTimer = null;
@@ -648,16 +651,22 @@ async function fetchMarketRates() {
       if (data.goldEurPerGram) {
         marketRates.goldEurPerGram = Number(data.goldEurPerGram);
         marketRates.goldEurPerOz = Number(data.goldEurPerOz || (data.goldEurPerGram * TROY_OZ_IN_GRAMS));
-        marketRates.goldChangePct = data.goldChangePct ?? null;
-        marketRates.goldPrevClose = data.goldPrevClose ?? null;
-        marketRates.goldSparkline = Array.isArray(data.goldSparkline) ? data.goldSparkline : [];
+        marketRates.goldPeriods = data.goldPeriods || {};
+        marketRates.goldChangePct = data.goldChangePct ?? data.goldPeriods?.['1T']?.changePct ?? null;
+        marketRates.goldPrevClose = data.goldPrevClose ?? data.goldPeriods?.['1T']?.prevClose ?? null;
+        marketRates.goldSparkline = Array.isArray(data.goldSparkline)
+          ? data.goldSparkline
+          : (data.goldPeriods?.['1T']?.sparkline || []);
         marketRates.goldSource = 'market_prices.json';
       }
       if (data.btcEur) {
         marketRates.btcEur = Number(data.btcEur);
-        marketRates.btcChangePct = data.btcChangePct ?? null;
-        marketRates.btcPrevClose = data.btcPrevClose ?? null;
-        marketRates.btcSparkline = Array.isArray(data.btcSparkline) ? data.btcSparkline : [];
+        marketRates.btcPeriods = data.btcPeriods || {};
+        marketRates.btcChangePct = data.btcChangePct ?? data.btcPeriods?.['1T']?.changePct ?? null;
+        marketRates.btcPrevClose = data.btcPrevClose ?? data.btcPeriods?.['1T']?.prevClose ?? null;
+        marketRates.btcSparkline = Array.isArray(data.btcSparkline)
+          ? data.btcSparkline
+          : (data.btcPeriods?.['1T']?.sparkline || []);
         marketRates.btcSource = 'market_prices.json';
       }
       if (data.etfs && typeof data.etfs === 'object') {
@@ -1007,17 +1016,34 @@ window.toggleAssetGroup = function (groupKey) {
   renderPositionsList();
 };
 
+function getPeriodPerf(periodsObj, fallbackSpark, fallbackPrev, fallbackChg) {
+  const p = periodsObj?.[activePerfRange];
+  if (p) {
+    return {
+      sparkline: Array.isArray(p.sparkline) ? p.sparkline : [],
+      prevClose: p.prevClose ?? null,
+      changePct: p.changePct ?? null
+    };
+  }
+  if (activePerfRange === '1T') {
+    return {
+      sparkline: Array.isArray(fallbackSpark) ? fallbackSpark : [],
+      prevClose: fallbackPrev ?? null,
+      changePct: fallbackChg ?? null
+    };
+  }
+  return { sparkline: [], prevClose: null, changePct: null };
+}
+
 function renderStandardPosRow(pos) {
   const val = getPositionValueEur(pos);
   let meta = '';
-  let sparkHtml = '';
-  let chg = { text: '', cls: 'flat' };
+  let perf = { sparkline: [], prevClose: null, changePct: null };
 
   if (pos.type === 'gold') {
     const g = getGoldGrams(pos);
     meta = `${fmtNumber(pos.amount, 3)} ${pos.unit} (${fmtNumber(g, 2)} g Feingold)`;
-    sparkHtml = buildSparklineSvg(marketRates.goldSparkline, marketRates.goldPrevClose);
-    if (marketRates.goldChangePct != null) chg = fmtChangePct(marketRates.goldChangePct);
+    perf = getPeriodPerf(marketRates.goldPeriods, marketRates.goldSparkline, marketRates.goldPrevClose, marketRates.goldChangePct);
   } else if (pos.type === 'etf') {
     const { price, source } = getEtfUnitPrice(pos);
     const spText = pos.sparplan?.amountEur > 0
@@ -1027,16 +1053,16 @@ function renderStandardPosRow(pos) {
     const ticker = (pos.ticker || '').trim().toUpperCase();
     const etfData = ticker ? marketRates.etfs[ticker] : null;
     if (etfData) {
-      sparkHtml = buildSparklineSvg(etfData.sparkline, etfData.prevClose);
-      if (etfData.changePct != null) chg = fmtChangePct(etfData.changePct);
+      perf = getPeriodPerf(etfData.periods, etfData.sparkline, etfData.prevClose, etfData.changePct);
     }
   } else if (pos.type === 'btc') {
     const btcAmt = getBtcAmount(pos);
     meta = `${fmtNumber(btcAmt, 6)} BTC (${fmtNumber(Math.round(btcAmt * SATS_PER_BTC), 0)} Sats)`;
-    sparkHtml = buildSparklineSvg(marketRates.btcSparkline, marketRates.btcPrevClose);
-    if (marketRates.btcChangePct != null) chg = fmtChangePct(marketRates.btcChangePct);
+    perf = getPeriodPerf(marketRates.btcPeriods, marketRates.btcSparkline, marketRates.btcPrevClose, marketRates.btcChangePct);
   }
 
+  const sparkHtml = buildSparklineSvg(perf.sparkline, perf.prevClose);
+  const chg = perf.changePct != null ? fmtChangePct(perf.changePct) : { text: '', cls: 'flat' };
   const perfHtml = (sparkHtml || chg.text)
     ? `<div class="pos-perf">${sparkHtml}${chg.text ? `<span class="pos-chg ${chg.cls}">${chg.text}</span>` : ''}</div>`
     : '';
@@ -1500,6 +1526,14 @@ function wireEvents() {
       activeRange = btn.dataset.range;
       document.querySelectorAll('.range-btn').forEach(b => b.classList.toggle('active', b === btn));
       renderHistoryChart();
+    });
+  });
+
+  document.querySelectorAll('.perf-range-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activePerfRange = btn.dataset.perfRange;
+      document.querySelectorAll('.perf-range-btn').forEach(b => b.classList.toggle('active', b === btn));
+      renderPositionsList();
     });
   });
 

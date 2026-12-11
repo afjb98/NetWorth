@@ -436,6 +436,35 @@ button, .file-btn, .link-btn {
   border-color: transparent;
 }
 
+.tab-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.perf-range-group {
+  display: inline-flex;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px;
+}
+
+.perf-range-btn {
+  background: transparent;
+  color: var(--text-muted);
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.perf-range-btn.active {
+  background: #2dd4bf;
+  color: #06211e;
+}
+
 .positions-list {
   display: flex;
   flex-direction: column;
