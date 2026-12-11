@@ -11,9 +11,9 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./style.css?v=8" />
+  <link rel="stylesheet" href="./style.css?v=9" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
-  <script src="./app.js?v=8" defer></script>
+  <script src="./app.js?v=9" defer></script>
 </head>
 <body>
   <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
@@ -88,6 +88,15 @@
         <div id="btcMeta" class="kpi-sub">0 BTC • — €/BTC</div>
       </article>
 
+      <article class="kpi-card" data-asset-filter="cash">
+        <div class="kpi-head">
+          <span class="asset-badge badge-cash">Cash</span>
+          <span id="cashShare" class="kpi-share">0 %</span>
+        </div>
+        <div id="cashTotalValue" class="kpi-value">0,00 €</div>
+        <div id="cashMeta" class="kpi-sub">0 Konten</div>
+      </article>
+
       <article class="kpi-card" data-asset-filter="pokemon">
         <div class="kpi-head">
           <span class="asset-badge badge-pokemon">Pokémon</span>
@@ -144,6 +153,7 @@
           <button class="tab-btn" data-tab="gold" type="button">Gold</button>
           <button class="tab-btn" data-tab="etf" type="button">ETFs</button>
           <button class="tab-btn" data-tab="btc" type="button">Bitcoin</button>
+          <button class="tab-btn" data-tab="cash" type="button">Cash</button>
           <button class="tab-btn" data-tab="pokemon" type="button">Pokémon</button>
         </div>
         <div class="tab-actions">
@@ -177,8 +187,9 @@
           <span>Anlageklasse</span>
           <select id="posType" required>
             <option value="gold">Gold (Barren / Münze)</option>
-            <option value="etf">ETF</option>
+            <option value="etf">ETF / Aktie</option>
             <option value="btc">Bitcoin (BTC / Sats)</option>
+            <option value="cash">Tagesgeld / Cash</option>
           </select>
         </label>
 
@@ -254,6 +265,20 @@
                 <option value="btc">BTC</option>
                 <option value="sats">Sats</option>
               </select>
+            </label>
+          </div>
+        </div>
+
+        <!-- Cash / Tagesgeld fields -->
+        <div id="fieldsCash" class="type-fields hidden">
+          <div class="two-col">
+            <label class="field">
+              <span>Betrag in EUR</span>
+              <input id="cashAmount" type="number" step="any" min="0" placeholder="z. B. 5000" />
+            </label>
+            <label class="field">
+              <span>Zinssatz % p.a. (optional)</span>
+              <input id="cashRate" type="number" step="0.01" min="0" placeholder="z. B. 3.0" />
             </label>
           </div>
         </div>

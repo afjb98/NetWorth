@@ -33,6 +33,7 @@ const ASSET_META = {
   gold: { label: 'Gold', color: '#fbbf24', badgeClass: 'badge-gold' },
   etf: { label: 'ETFs', color: '#34d399', badgeClass: 'badge-etf' },
   btc: { label: 'Bitcoin', color: '#f97316', badgeClass: 'badge-btc' },
+  cash: { label: 'Cash / Tagesgeld', color: '#38bdf8', badgeClass: 'badge-cash' },
   pokemon: { label: 'Pokémon', color: '#a78bfa', badgeClass: 'badge-pokemon' }
 };
 
@@ -747,6 +748,9 @@ function getPositionValueEur(pos) {
   if (pos.type === 'btc') {
     return getBtcAmount(pos) * (marketRates.btcEur || 0);
   }
+  if (pos.type === 'cash') {
+    return Number(pos.amount) || 0;
+  }
   return 0;
 }
 
@@ -757,6 +761,8 @@ function calculateTotals() {
   let etfCount = 0;
   let btc = 0;
   let btcAmount = 0;
+  let cash = 0;
+  let cashCount = 0;
 
   for (const pos of state.positions) {
     const val = getPositionValueEur(pos);
@@ -769,13 +775,16 @@ function calculateTotals() {
     } else if (pos.type === 'btc') {
       btc += val;
       btcAmount += getBtcAmount(pos);
+    } else if (pos.type === 'cash') {
+      cash += val;
+      cashCount++;
     }
   }
 
   const pokemon = Number(pokemonState.totalValueEur) || 0;
-  const totalEur = gold + etf + btc + pokemon;
+  const totalEur = gold + etf + btc + cash + pokemon;
 
-  return { gold, goldGrams, etf, etfCount, btc, btcAmount, pokemon, totalEur };
+  return { gold, goldGrams, etf, etfCount, btc, btcAmount, cash, cashCount, pokemon, totalEur };
 }
 
 // ============================================================
@@ -800,6 +809,7 @@ function recordSnapshot(forceToast = false) {
     gold: Number(totals.gold.toFixed(2)),
     etf: Number(totals.etf.toFixed(2)),
     btc: Number(totals.btc.toFixed(2)),
+    cash: Number(totals.cash.toFixed(2)),
     pokemon: Number(totals.pokemon.toFixed(2))
   };
 
@@ -847,6 +857,10 @@ function renderHeroAndKpis(t) {
   document.getElementById('btcShare').textContent = share(t.btc);
   document.getElementById('btcMeta').textContent = `${fmtNumber(t.btcAmount, 6)} BTC • ${marketRates.btcEur ? fmtEuro(marketRates.btcEur) : '— €/BTC'}`;
 
+  document.getElementById('cashTotalValue').textContent = fmtEuro(t.cash);
+  document.getElementById('cashShare').textContent = share(t.cash);
+  document.getElementById('cashMeta').textContent = `${t.cashCount} ${t.cashCount === 1 ? 'Konto' : 'Konten'}`;
+
   document.getElementById('pokemonTotalValue').textContent = fmtEuro(t.pokemon);
   document.getElementById('pokemonShare').textContent = share(t.pokemon);
   document.getElementById('pokemonMeta').textContent = pokemonState.source === 'none'
@@ -863,6 +877,7 @@ function renderHeroAndKpis(t) {
     { key: 'gold', val: t.gold },
     { key: 'etf', val: t.etf },
     { key: 'btc', val: t.btc },
+    { key: 'cash', val: t.cash },
     { key: 'pokemon', val: t.pokemon }
   ];
   for (const c of classes) {
@@ -881,6 +896,7 @@ function renderAllocationChart(t) {
     { key: 'gold', val: t.gold },
     { key: 'etf', val: t.etf },
     { key: 'btc', val: t.btc },
+    { key: 'cash', val: t.cash },
     { key: 'pokemon', val: t.pokemon }
   ];
 
@@ -1073,6 +1089,8 @@ function renderStandardPosRow(pos) {
     const btcAmt = getBtcAmount(pos);
     meta = `${fmtNumber(btcAmt, 6)} BTC (${fmtNumber(Math.round(btcAmt * SATS_PER_BTC), 0)} Sats)`;
     perf = getPeriodPerf(pos, marketRates.btcPeriods, marketRates.btcSparkline, marketRates.btcPrevClose, marketRates.btcChangePct);
+  } else if (pos.type === 'cash') {
+    meta = pos.rate > 0 ? `Tagesgeld • ${fmtNumber(pos.rate, 2)} % p.a.` : 'Cash / Tagesgeld';
   }
 
   if (activePerfRange === 'APP' && perf.diffEur != null) {
@@ -1133,7 +1151,7 @@ function renderPositionsList() {
   const container = document.getElementById('positionsContainer');
   const groups = [];
 
-  for (const type of ['etf', 'gold', 'btc']) {
+  for (const type of ['etf', 'gold', 'btc', 'cash']) {
     if (activeTab !== 'all' && activeTab !== type) continue;
     const items = state.positions
       .filter(p => p.type === type)
@@ -1239,6 +1257,7 @@ function syncTypeFieldsVisibility() {
   document.getElementById('fieldsGold').classList.toggle('hidden', type !== 'gold');
   document.getElementById('fieldsEtf').classList.toggle('hidden', type !== 'etf');
   document.getElementById('fieldsBtc').classList.toggle('hidden', type !== 'btc');
+  document.getElementById('fieldsCash').classList.toggle('hidden', type !== 'cash');
 }
 
 function handleIsinInput() {
@@ -1269,9 +1288,9 @@ function openAddPosition(defaultType = null) {
   document.getElementById('positionModalTitle').textContent = 'Position hinzufügen';
   const typeEl = document.getElementById('posType');
   typeEl.disabled = false;
-  if (defaultType && ['gold', 'etf', 'btc'].includes(defaultType)) {
+  if (defaultType && ['gold', 'etf', 'btc', 'cash'].includes(defaultType)) {
     typeEl.value = defaultType;
-  } else if (['gold', 'etf', 'btc'].includes(activeTab)) {
+  } else if (['gold', 'etf', 'btc', 'cash'].includes(activeTab)) {
     typeEl.value = activeTab;
   }
   document.getElementById('goldPurity').value = '1';
@@ -1304,6 +1323,9 @@ window.openEditPosition = function (id) {
   } else if (pos.type === 'btc') {
     document.getElementById('btcAmount').value = pos.amount ?? '';
     document.getElementById('btcUnit').value = pos.unit || 'btc';
+  } else if (pos.type === 'cash') {
+    document.getElementById('cashAmount').value = pos.amount ?? '';
+    document.getElementById('cashRate').value = pos.rate ?? '';
   }
 
   syncTypeFieldsVisibility();
@@ -1353,6 +1375,10 @@ function handlePositionSubmit(e) {
   } else if (type === 'btc') {
     payload.amount = Number(document.getElementById('btcAmount').value) || 0;
     payload.unit = document.getElementById('btcUnit').value;
+  } else if (type === 'cash') {
+    payload.amount = Number(document.getElementById('cashAmount').value) || 0;
+    const r = document.getElementById('cashRate').value;
+    payload.rate = r !== '' ? Number(r) : null;
   }
 
   if (id) {
