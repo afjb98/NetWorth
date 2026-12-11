@@ -200,21 +200,22 @@
           </label>
         </div>
 
-        <!-- ETF fields -->
+        <!-- ETF / Aktie fields -->
         <div id="fieldsEtf" class="type-fields hidden">
           <div class="two-col">
+            <label class="field">
+              <span>ISIN (optional, füllt Ticker auto)</span>
+              <input id="etfIsin" type="text" placeholder="z. B. LU0908500753" maxlength="12" />
+            </label>
             <label class="field">
               <span>Ticker (z. B. VWCE.DE)</span>
               <input id="etfTicker" type="text" placeholder="VWCE.DE" />
             </label>
-            <label class="field">
-              <span>Anteile</span>
-              <input id="etfShares" type="number" step="any" min="0" placeholder="z. B. 42.5" />
-            </label>
           </div>
+          <div id="isinHint" class="panel-sub hidden"></div>
           <label class="field">
-            <span>ISIN (optional)</span>
-            <input id="etfIsin" type="text" placeholder="IE00BK5BQT80" />
+            <span>Anteile / Stück</span>
+            <input id="etfShares" type="number" step="any" min="0" placeholder="z. B. 42.5" />
           </label>
           <label class="field">
             <span>Manueller Kurs in EUR (optional, falls Ticker fehlt)</span>
@@ -257,15 +258,19 @@
     </div>
   </div>
 
-  <!-- Modal: Supabase Login -->
+  <!-- Modal: Supabase Login / Sign Up -->
   <div id="authModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
     <div class="modal-card">
       <div class="modal-head">
         <h3 id="authModalTitle">Cloud-Login (Supabase)</h3>
         <button id="btnCloseAuthModal" class="icon-btn" type="button" aria-label="Schließen">✕</button>
       </div>
-      <p class="modal-desc">
-        Melde dich mit deinem bestehenden Supabase-Konto aus dem Pokémon-Tracker an, um dein Pokémon-Portfolio live (read-only) zu laden und Gold/ETF/BTC zwischen PC &amp; iPhone zu synchronisieren.
+      <div class="tabs" style="margin-bottom: 12px;">
+        <button id="tabAuthLogin" class="tab-btn active" type="button">Anmelden</button>
+        <button id="tabAuthSignup" class="tab-btn" type="button">Konto erstellen</button>
+      </div>
+      <p id="authModalDesc" class="modal-desc">
+        Melde dich an, um dein persönliches Portfolio zwischen PC &amp; iPhone zu synchronisieren.
       </p>
       <form id="authForm" class="modal-form">
         <label class="field">
@@ -273,13 +278,14 @@
           <input id="authEmail" type="email" autocomplete="email" required />
         </label>
         <label class="field">
-          <span>Passwort</span>
-          <input id="authPassword" type="password" autocomplete="current-password" required />
+          <span>Passwort (mind. 6 Zeichen)</span>
+          <input id="authPassword" type="password" minlength="6" autocomplete="current-password" required />
         </label>
         <div id="authErrorMsg" class="error-text hidden"></div>
+        <div id="authSuccessMsg" class="panel-sub hidden" style="color: #34d399;"></div>
         <div class="modal-actions">
           <button id="btnLogout" class="danger-btn hidden" type="button">Abmelden</button>
-          <button class="primary-btn" type="submit">Anmelden</button>
+          <button id="btnAuthSubmit" class="primary-btn" type="submit">Anmelden</button>
         </div>
       </form>
     </div>

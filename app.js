@@ -35,6 +35,33 @@ const ASSET_META = {
   pokemon: { label: 'Pokémon', color: '#a78bfa', badgeClass: 'badge-pokemon' }
 };
 
+const ISIN_TO_TICKER = {
+  'LU0908500753': { ticker: 'LYP6.DE', name: 'Amundi Core Stoxx Europe 600 (Acc)' },
+  'IE00B4L5Y983': { ticker: 'EUNL.DE', name: 'iShares Core MSCI World (Acc)' },
+  'IE00B4L5YC18': { ticker: 'EUNM.DE', name: 'iShares MSCI EM (Acc)' },
+  'LU2903252349': { ticker: 'SCWX.DE', name: 'Scalable MSCI AC World Xtrackers' },
+  'DE0006305006': { ticker: 'DEZ.DE', name: 'DEUTZ AG' },
+  'US03703U1079': { ticker: 'ANT', name: 'Anthropic PBC Class A' },
+  'IE00BK5BQT80': { ticker: 'VWCE.DE', name: 'Vanguard FTSE All-World (Acc)' },
+  'IE00B3RBWM25': { ticker: 'VWRL.DE', name: 'Vanguard FTSE All-World (Dist)' },
+  'IE00BKM4GZ66': { ticker: 'IS3N.DE', name: 'iShares Core MSCI EM IMI (Acc)' },
+  'IE00B3WJKG14': { ticker: 'QDVE.DE', name: 'iShares S&P 500 Info Tech (Acc)' },
+  'IE00BFMXXD54': { ticker: 'VUAA.DE', name: 'Vanguard S&P 500 (Acc)' },
+  'IE00B5BMR087': { ticker: 'SXR8.DE', name: 'iShares Core S&P 500 (Acc)' },
+  'DE0005933931': { ticker: 'EXS1.DE', name: 'iShares Core DAX (Acc)' },
+  'DE000A0S9GB0': { ticker: '4GLD.DE', name: 'Xetra-Gold' },
+  'DE000EWG2LD7': { ticker: 'EWG2.DE', name: 'EUWAX Gold II' },
+  'LU1781541179': { ticker: 'LCUW.DE', name: 'Amundi MSCI World V (Acc)' },
+  'IE00B53SZB19': { ticker: 'SXRV.DE', name: 'iShares Nasdaq 100 (Acc)' },
+  'IE00B4X9L533': { ticker: 'HMWO.DE', name: 'HSBC MSCI World (Dist)' },
+  'LU0274208692': { ticker: 'DBXD.DE', name: 'Xtrackers DAX (Acc)' },
+  'DE0007164600': { ticker: 'SAP.DE', name: 'SAP SE' },
+  'US0378331005': { ticker: 'AAPL', name: 'Apple Inc.' },
+  'US5949181045': { ticker: 'MSFT', name: 'Microsoft Corp.' },
+  'US67066G1040': { ticker: 'NVDA', name: 'NVIDIA Corp.' },
+  'US0231351067': { ticker: 'AMZN', name: 'Amazon.com Inc.' }
+};
+
 // ============================================================
 // Application State
 // ============================================================
@@ -67,6 +94,7 @@ let pokemonState = {
 
 let activeTab = 'all';
 let activeRange = 'ALL';
+let authMode = 'login'; // 'login' | 'signup'
 let netWorthVaultMissing = false;
 let cloudSyncTimer = null;
 
@@ -186,9 +214,23 @@ function clearSession() {
   } catch (e) {}
 }
 
+function getUserIdFromToken(token) {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return payload.sub || null;
+  } catch (e) {
+    return null;
+  }
+}
+
 async function getValidAccessToken() {
   const sess = getSession();
   if (!sess || !sess.access_token) return null;
+
+  if (!sess.user_id) {
+    sess.user_id = getUserIdFromToken(sess.access_token);
+    if (sess.user_id) saveSession(sess);
+  }
 
   if (sess.expires_at && Date.now() < sess.expires_at - 60000) {
     return sess.access_token;
@@ -217,7 +259,8 @@ async function getValidAccessToken() {
       access_token: data.access_token,
       refresh_token: data.refresh_token || sess.refresh_token,
       expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000,
-      email: data.user?.email || sess.email
+      email: data.user?.email || sess.email,
+      user_id: data.user?.id || getUserIdFromToken(data.access_token) || sess.user_id
     };
     saveSession(updated);
     return updated.access_token;
@@ -243,10 +286,38 @@ async function signIn(email, password) {
     access_token: data.access_token,
     refresh_token: data.refresh_token,
     expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000,
-    email: data.user?.email || email
+    email: data.user?.email || email,
+    user_id: data.user?.id || getUserIdFromToken(data.access_token)
   };
   saveSession(session);
   return session;
+}
+
+async function signUp(email, password) {
+  const res = await fetch(`${SUPABASE_AUTH_URL}/signup`, {
+    method: 'POST',
+    headers: {
+      'apikey': SUPABASE_KEY,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ email, password })
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error_description || data.msg || 'Registrierung fehlgeschlagen.');
+  }
+  if (data.access_token) {
+    const session = {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+      email: data.user?.email || email,
+      user_id: data.user?.id || getUserIdFromToken(data.access_token)
+    };
+    saveSession(session);
+    return { confirmed: true, session };
+  }
+  return { confirmed: false };
 }
 
 function updateAuthUi() {
@@ -266,14 +337,15 @@ function updateAuthUi() {
 }
 
 // ============================================================
-// NetWorth Cloud Sync (net_worth_vault)
+// NetWorth Cloud Sync (net_worth_vault per user_id)
 // ============================================================
 async function syncNetWorthFromCloud() {
   const token = await getValidAccessToken();
-  if (!token) return;
+  const userId = getSession()?.user_id || (token ? getUserIdFromToken(token) : null);
+  if (!token || !userId) return;
 
   try {
-    const res = await fetch(`${SUPABASE_REST_URL}/net_worth_vault?id=eq.main&select=positions,snapshots,updated_at`, {
+    const res = await fetch(`${SUPABASE_REST_URL}/net_worth_vault?id=eq.${encodeURIComponent(userId)}&select=positions,snapshots,updated_at`, {
       headers: {
         'apikey': SUPABASE_KEY,
         'Authorization': `Bearer ${token}`
@@ -319,7 +391,8 @@ function scheduleCloudSync() {
 async function pushNetWorthToCloud() {
   if (netWorthVaultMissing) return;
   const token = await getValidAccessToken();
-  if (!token) return;
+  const userId = getSession()?.user_id || (token ? getUserIdFromToken(token) : null);
+  if (!token || !userId) return;
   try {
     const res = await fetch(`${SUPABASE_REST_URL}/net_worth_vault?on_conflict=id`, {
       method: 'POST',
@@ -330,7 +403,7 @@ async function pushNetWorthToCloud() {
         'Prefer': 'resolution=merge-duplicates,return=minimal'
       },
       body: JSON.stringify({
-        id: 'main',
+        id: userId,
         positions: state.positions,
         snapshots: state.snapshots,
         updated_at: state.updatedAt || new Date().toISOString()
@@ -469,43 +542,27 @@ function computePokemonSummary(rawItems, deletedIdsArr = [], updatedAt = null, s
 
 async function fetchPokemonPortfolioReadOnly() {
   const token = await getValidAccessToken();
+  if (!token) return false;
 
-  if (token) {
-    try {
-      const res = await fetch(`${SUPABASE_REST_URL}/owner_vault?id=eq.main&select=items,deleted_ids,updated_at`, {
-        headers: {
-          'apikey': SUPABASE_KEY,
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      if (res.ok) {
-        const rows = await res.json();
-        const vault = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
-        if (vault && Array.isArray(vault.items) && vault.items.length > 0) {
-          const itemsCopy = vault.items.map(it => ({ ...it }));
-          await enrichPokemonItemsWithCatalog(itemsCopy);
-          computePokemonSummary(itemsCopy, vault.deleted_ids, vault.updated_at, 'supabase');
-          return true;
-        }
-      }
-    } catch (e) {
-      console.warn('Pokémon Supabase fetch failed:', e);
-    }
-  }
-
-  // Fallback: public GitHub Pages portfolio.json
   try {
-    const res = await fetch(`${POKEMON_PORTFOLIO_FALLBACK_URL}?t=${Date.now()}`);
+    const res = await fetch(`${SUPABASE_REST_URL}/owner_vault?id=eq.main&select=items,deleted_ids,updated_at`, {
+      headers: {
+        'apikey': SUPABASE_KEY,
+        'Authorization': `Bearer ${token}`
+      }
+    });
     if (!res.ok) return false;
-    const data = await res.json();
-    const items = Array.isArray(data) ? data : (data.items || []);
-    if (items.length === 0) return false;
-    const itemsCopy = items.map(it => ({ ...it }));
-    await enrichPokemonItemsWithCatalog(itemsCopy);
-    computePokemonSummary(itemsCopy, data.deleted_ids || [], data.updated_at || null, 'github-pages');
-    return true;
+    const rows = await res.json();
+    const vault = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+    if (vault && Array.isArray(vault.items) && vault.items.length > 0) {
+      const itemsCopy = vault.items.map(it => ({ ...it }));
+      await enrichPokemonItemsWithCatalog(itemsCopy);
+      computePokemonSummary(itemsCopy, vault.deleted_ids, vault.updated_at, 'supabase');
+      return true;
+    }
+    return false;
   } catch (e) {
-    console.warn('Pokémon fallback fetch failed:', e);
+    console.warn('Pokémon Supabase fetch failed:', e);
     return false;
   }
 }
@@ -992,9 +1049,31 @@ function syncTypeFieldsVisibility() {
   document.getElementById('fieldsBtc').classList.toggle('hidden', type !== 'btc');
 }
 
+function handleIsinInput() {
+  const raw = (document.getElementById('etfIsin').value || '').trim().toUpperCase();
+  const hintEl = document.getElementById('isinHint');
+  const match = ISIN_TO_TICKER[raw];
+  if (match) {
+    const tickerEl = document.getElementById('etfTicker');
+    const nameEl = document.getElementById('posName');
+    if (!tickerEl.value.trim()) tickerEl.value = match.ticker;
+    if (!nameEl.value.trim()) nameEl.value = match.name;
+    hintEl.textContent = `✓ Erkannt: ${match.name} (${match.ticker})`;
+    hintEl.style.color = '#34d399';
+    hintEl.classList.remove('hidden');
+  } else if (raw.length === 12) {
+    hintEl.textContent = 'ISIN nicht in Standardliste – bitte Ticker (z. B. XXX.DE) oder manuellen Kurs angeben.';
+    hintEl.style.color = '#94a3b8';
+    hintEl.classList.remove('hidden');
+  } else {
+    hintEl.classList.add('hidden');
+  }
+}
+
 function openAddPosition(defaultType = null) {
   document.getElementById('positionForm').reset();
   document.getElementById('posId').value = '';
+  document.getElementById('isinHint').classList.add('hidden');
   document.getElementById('positionModalTitle').textContent = 'Position hinzufügen';
   const typeEl = document.getElementById('posType');
   typeEl.disabled = false;
@@ -1240,6 +1319,7 @@ function wireEvents() {
   document.getElementById('btnClosePositionModal').addEventListener('click', () => document.getElementById('positionModal').classList.add('hidden'));
   document.getElementById('btnCancelPosition').addEventListener('click', () => document.getElementById('positionModal').classList.add('hidden'));
   document.getElementById('posType').addEventListener('change', syncTypeFieldsVisibility);
+  document.getElementById('etfIsin').addEventListener('input', handleIsinInput);
   document.getElementById('positionForm').addEventListener('submit', handlePositionSubmit);
 
   document.getElementById('btnRefreshAll').addEventListener('click', async () => {
@@ -1277,8 +1357,23 @@ function wireEvents() {
   });
 
   // Auth modal
-  document.getElementById('btnAuthStatus').addEventListener('click', () => {
+  function setAuthMode(mode) {
+    authMode = mode;
+    document.getElementById('tabAuthLogin').classList.toggle('active', mode === 'login');
+    document.getElementById('tabAuthSignup').classList.toggle('active', mode === 'signup');
+    document.getElementById('btnAuthSubmit').textContent = mode === 'login' ? 'Anmelden' : 'Konto erstellen';
+    document.getElementById('authModalDesc').textContent = mode === 'login'
+      ? 'Melde dich an, um dein persönliches Portfolio zwischen PC & iPhone zu synchronisieren.'
+      : 'Erstelle dir ein eigenes Konto, um dein persönliches Portfolio getrennt zu speichern.';
     document.getElementById('authErrorMsg').classList.add('hidden');
+    document.getElementById('authSuccessMsg').classList.add('hidden');
+  }
+
+  document.getElementById('tabAuthLogin').addEventListener('click', () => setAuthMode('login'));
+  document.getElementById('tabAuthSignup').addEventListener('click', () => setAuthMode('signup'));
+
+  document.getElementById('btnAuthStatus').addEventListener('click', () => {
+    setAuthMode('login');
     document.getElementById('authModal').classList.remove('hidden');
   });
   document.getElementById('btnCloseAuthModal').addEventListener('click', () => document.getElementById('authModal').classList.add('hidden'));
@@ -1288,13 +1383,41 @@ function wireEvents() {
     const email = document.getElementById('authEmail').value.trim();
     const pw = document.getElementById('authPassword').value;
     const errEl = document.getElementById('authErrorMsg');
+    const okEl = document.getElementById('authSuccessMsg');
     errEl.classList.add('hidden');
+    okEl.classList.add('hidden');
+
     try {
-      await signIn(email, pw);
-      updateAuthUi();
-      document.getElementById('authModal').classList.add('hidden');
-      showToast('Angemeldet! Lade Cloud-Daten…');
-      await refreshAllData();
+      if (authMode === 'signup') {
+        const res = await signUp(email, pw);
+        if (res.confirmed) {
+          state = { positions: [], snapshots: [], updatedAt: null };
+          pokemonState = { items: [], totalValueEur: 0, activeCount: 0, totalQty: 0, singlesCount: 0, sealedCount: 0, updatedAt: null, source: 'none' };
+          localStorage.removeItem(STORAGE_DATA_KEY);
+          localStorage.removeItem(STORAGE_POKEMON_CACHE_KEY);
+          updateAuthUi();
+          document.getElementById('authModal').classList.add('hidden');
+          showToast('Konto erstellt & angemeldet!');
+          await refreshAllData();
+        } else {
+          okEl.textContent = 'Konto erstellt! Bitte bestätige kurz den Link in deiner E-Mail und melde dich danach an.';
+          okEl.classList.remove('hidden');
+          setAuthMode('login');
+        }
+      } else {
+        const prevUid = getSession()?.user_id;
+        const sess = await signIn(email, pw);
+        if (prevUid && sess.user_id && prevUid !== sess.user_id) {
+          state = { positions: [], snapshots: [], updatedAt: null };
+          pokemonState = { items: [], totalValueEur: 0, activeCount: 0, totalQty: 0, singlesCount: 0, sealedCount: 0, updatedAt: null, source: 'none' };
+          localStorage.removeItem(STORAGE_DATA_KEY);
+          localStorage.removeItem(STORAGE_POKEMON_CACHE_KEY);
+        }
+        updateAuthUi();
+        document.getElementById('authModal').classList.add('hidden');
+        showToast('Angemeldet! Lade Cloud-Daten…');
+        await refreshAllData();
+      }
     } catch (err) {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
@@ -1303,7 +1426,12 @@ function wireEvents() {
 
   document.getElementById('btnLogout').addEventListener('click', () => {
     clearSession();
+    state = { positions: [], snapshots: [], updatedAt: null };
+    pokemonState = { items: [], totalValueEur: 0, activeCount: 0, totalQty: 0, singlesCount: 0, sealedCount: 0, updatedAt: null, source: 'none' };
+    localStorage.removeItem(STORAGE_DATA_KEY);
+    localStorage.removeItem(STORAGE_POKEMON_CACHE_KEY);
     updateAuthUi();
+    renderAll();
     document.getElementById('authModal').classList.add('hidden');
     showToast('Abgemeldet');
   });
