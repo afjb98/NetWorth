@@ -548,14 +548,47 @@ button, .file-btn, .link-btn {
 .pos-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-shrink: 0;
 }
+
+.pos-perf {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sparkline-svg {
+  width: 68px;
+  height: 26px;
+  display: block;
+  overflow: visible;
+}
+
+.pos-chg {
+  font-size: 0.82rem;
+  font-weight: 600;
+  min-width: 56px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-chg.up { color: #2dd4bf; }
+.pos-chg.down { color: #fb7185; }
+.pos-chg.flat { color: var(--text-muted); }
 
 .pos-val {
   text-align: right;
   font-weight: 700;
-  font-size: 0.96rem;
+  font-size: 0.98rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-val sup {
+  font-size: 0.68em;
+  font-weight: 600;
+  margin-left: 1px;
+  vertical-align: super;
 }
 
 .pos-val-sub {

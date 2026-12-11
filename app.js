@@ -75,10 +75,16 @@ let state = {
 let marketRates = {
   goldEurPerGram: null,
   goldEurPerOz: null,
+  goldChangePct: null,
+  goldPrevClose: null,
+  goldSparkline: [],
   goldSource: null,
   btcEur: null,
+  btcChangePct: null,
+  btcPrevClose: null,
+  btcSparkline: [],
   btcSource: null,
-  etfs: {}, // ticker -> { price, name, updatedAt }
+  etfs: {}, // ticker -> { price, prevClose, changePct, sparkline, name, updatedAt }
   fileUpdatedAt: null
 };
 
@@ -117,6 +123,63 @@ function fmtEuro(val) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   }).format(num);
+}
+
+function fmtEuroSup(val) {
+  const num = Number(val) || 0;
+  const formatted = new Intl.NumberFormat('de-DE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(num);
+  const [whole, cents] = formatted.split(',');
+  return `${whole}<sup>${cents || '00'}</sup> €`;
+}
+
+function fmtChangePct(pct) {
+  if (pct == null || Number.isNaN(Number(pct))) return { text: '—', cls: 'flat' };
+  const n = Number(pct);
+  const str = Math.abs(n).toFixed(2).replace('.', ',');
+  if (n > 0) return { text: `+${str} %`, cls: 'up' };
+  if (n < 0) return { text: `-${str} %`, cls: 'down' };
+  return { text: `0,00 %`, cls: 'flat' };
+}
+
+function buildSparklineSvg(points, prevClose) {
+  if (!Array.isArray(points) || points.length < 2) return '';
+  const w = 68;
+  const h = 26;
+  const pad = 2;
+  const base = typeof prevClose === 'number' && prevClose > 0 ? prevClose : points[0];
+  const allVals = [...points, base];
+  const min = Math.min(...allVals);
+  const max = Math.max(...allVals);
+  const span = max - min || 1;
+
+  const toY = (v) => pad + ((max - v) / span) * (h - pad * 2);
+  const baseY = toY(base);
+  const basePct = Math.max(0, Math.min(100, (baseY / h) * 100));
+
+  const coords = points.map((v, i) => {
+    const x = (i / (points.length - 1)) * w;
+    const y = toY(v);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+
+  const gradId = `sp_${Math.random().toString(36).slice(2, 9)}`;
+  return `
+    <svg class="sparkline-svg" viewBox="0 0 ${w} ${h}" aria-hidden="true">
+      <defs>
+        <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="100%" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#2dd4bf" />
+          <stop offset="${basePct.toFixed(1)}%" stop-color="#2dd4bf" />
+          <stop offset="${basePct.toFixed(1)}%" stop-color="#fb7185" />
+          <stop offset="100%" stop-color="#fb7185" />
+        </linearGradient>
+      </defs>
+      <line x1="0" y1="${baseY.toFixed(1)}" x2="${w}" y2="${baseY.toFixed(1)}" stroke="rgba(148,163,184,0.3)" stroke-width="1" />
+      <polyline fill="none" stroke="url(#${gradId})" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" points="${coords.join(' ')}" />
+    </svg>
+  `;
 }
 
 function fmtNumber(val, maxDecimals = 2) {
@@ -585,10 +648,16 @@ async function fetchMarketRates() {
       if (data.goldEurPerGram) {
         marketRates.goldEurPerGram = Number(data.goldEurPerGram);
         marketRates.goldEurPerOz = Number(data.goldEurPerOz || (data.goldEurPerGram * TROY_OZ_IN_GRAMS));
+        marketRates.goldChangePct = data.goldChangePct ?? null;
+        marketRates.goldPrevClose = data.goldPrevClose ?? null;
+        marketRates.goldSparkline = Array.isArray(data.goldSparkline) ? data.goldSparkline : [];
         marketRates.goldSource = 'market_prices.json';
       }
       if (data.btcEur) {
         marketRates.btcEur = Number(data.btcEur);
+        marketRates.btcChangePct = data.btcChangePct ?? null;
+        marketRates.btcPrevClose = data.btcPrevClose ?? null;
+        marketRates.btcSparkline = Array.isArray(data.btcSparkline) ? data.btcSparkline : [];
         marketRates.btcSource = 'market_prices.json';
       }
       if (data.etfs && typeof data.etfs === 'object') {
@@ -611,12 +680,15 @@ async function fetchMarketRates() {
   } catch (e) {}
 
   try {
-    const cgRes = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,pax-gold&vs_currencies=eur');
+    const cgRes = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,pax-gold&vs_currencies=eur&include_24hr_change=true');
     if (cgRes.ok) {
       const cg = await cgRes.json();
       if (!marketRates.btcEur && cg?.bitcoin?.eur) {
         marketRates.btcEur = Number(cg.bitcoin.eur);
         marketRates.btcSource = 'CoinGecko Live';
+      }
+      if (marketRates.btcChangePct == null && cg?.bitcoin?.eur_24h_change != null) {
+        marketRates.btcChangePct = Number(cg.bitcoin.eur_24h_change.toFixed(2));
       }
       if (!marketRates.goldEurPerOz && cg?.['pax-gold']?.eur) {
         const oz = Number(cg['pax-gold'].eur);
@@ -938,19 +1010,36 @@ window.toggleAssetGroup = function (groupKey) {
 function renderStandardPosRow(pos) {
   const val = getPositionValueEur(pos);
   let meta = '';
+  let sparkHtml = '';
+  let chg = { text: '', cls: 'flat' };
+
   if (pos.type === 'gold') {
     const g = getGoldGrams(pos);
     meta = `${fmtNumber(pos.amount, 3)} ${pos.unit} (${fmtNumber(g, 2)} g Feingold)`;
+    sparkHtml = buildSparklineSvg(marketRates.goldSparkline, marketRates.goldPrevClose);
+    if (marketRates.goldChangePct != null) chg = fmtChangePct(marketRates.goldChangePct);
   } else if (pos.type === 'etf') {
     const { price, source } = getEtfUnitPrice(pos);
     const spText = pos.sparplan?.amountEur > 0
       ? ` • Sparplan: ${fmtEuro(pos.sparplan.amountEur)}/Monat (am ${pos.sparplan.dayOfMonth}.)`
       : '';
     meta = `${pos.ticker || '—'} • ${fmtNumber(pos.shares, 4)} Anteile • Kurs: ${price > 0 ? fmtEuro(price) : '—'} (${source})${spText}`;
+    const ticker = (pos.ticker || '').trim().toUpperCase();
+    const etfData = ticker ? marketRates.etfs[ticker] : null;
+    if (etfData) {
+      sparkHtml = buildSparklineSvg(etfData.sparkline, etfData.prevClose);
+      if (etfData.changePct != null) chg = fmtChangePct(etfData.changePct);
+    }
   } else if (pos.type === 'btc') {
     const btcAmt = getBtcAmount(pos);
     meta = `${fmtNumber(btcAmt, 6)} BTC (${fmtNumber(Math.round(btcAmt * SATS_PER_BTC), 0)} Sats)`;
+    sparkHtml = buildSparklineSvg(marketRates.btcSparkline, marketRates.btcPrevClose);
+    if (marketRates.btcChangePct != null) chg = fmtChangePct(marketRates.btcChangePct);
   }
+
+  const perfHtml = (sparkHtml || chg.text)
+    ? `<div class="pos-perf">${sparkHtml}${chg.text ? `<span class="pos-chg ${chg.cls}">${chg.text}</span>` : ''}</div>`
+    : '';
 
   return `
     <div class="pos-row">
@@ -962,7 +1051,8 @@ function renderStandardPosRow(pos) {
         <div class="pos-meta">${meta}</div>
       </div>
       <div class="pos-right">
-        <div class="pos-val">${fmtEuro(val)}</div>
+        ${perfHtml}
+        <div class="pos-val">${fmtEuroSup(val)}</div>
         <div class="btn-row">
           <button class="ghost-btn" type="button" onclick="openEditPosition('${pos.id}')">Bearbeiten</button>
           <button class="danger-btn" type="button" onclick="deletePosition('${pos.id}')">✕</button>
