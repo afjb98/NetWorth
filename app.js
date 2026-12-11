@@ -9,6 +9,7 @@ const SUPABASE_AUTH_URL = `${SUPABASE_BASE_URL}/auth/v1`;
 const SUPABASE_KEY = 'sb_publishable_GOIbDeTsXqcvz2tWiTv7nA_3fehgJf5';
 
 const POKEMON_CATALOG_URL = 'https://afjb98.github.io/Pokemon1/data/catalog_compact.json';
+const POKEMON_PORTFOLIO_FALLBACK_URL = 'https://afjb98.github.io/Pokemon1/data/portfolio.json';
 
 const STORAGE_DATA_KEY = 'networth_data_v1';
 const STORAGE_SESSION_KEY = 'networth_supabase_session_v1';
@@ -468,26 +469,43 @@ function computePokemonSummary(rawItems, deletedIdsArr = [], updatedAt = null, s
 
 async function fetchPokemonPortfolioReadOnly() {
   const token = await getValidAccessToken();
-  if (!token) return false;
 
-  try {
-    const res = await fetch(`${SUPABASE_REST_URL}/owner_vault?id=eq.main&select=items,deleted_ids,updated_at`, {
-      headers: {
-        'apikey': SUPABASE_KEY,
-        'Authorization': `Bearer ${token}`
+  if (token) {
+    try {
+      const res = await fetch(`${SUPABASE_REST_URL}/owner_vault?id=eq.main&select=items,deleted_ids,updated_at`, {
+        headers: {
+          'apikey': SUPABASE_KEY,
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      if (res.ok) {
+        const rows = await res.json();
+        const vault = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+        if (vault && Array.isArray(vault.items) && vault.items.length > 0) {
+          const itemsCopy = vault.items.map(it => ({ ...it }));
+          await enrichPokemonItemsWithCatalog(itemsCopy);
+          computePokemonSummary(itemsCopy, vault.deleted_ids, vault.updated_at, 'supabase');
+          return true;
+        }
       }
-    });
-    if (!res.ok) return false;
-    const rows = await res.json();
-    const vault = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
-    if (!vault || !Array.isArray(vault.items)) return false;
+    } catch (e) {
+      console.warn('Pokémon Supabase fetch failed:', e);
+    }
+  }
 
-    const itemsCopy = vault.items.map(it => ({ ...it }));
+  // Fallback: public GitHub Pages portfolio.json
+  try {
+    const res = await fetch(`${POKEMON_PORTFOLIO_FALLBACK_URL}?t=${Date.now()}`);
+    if (!res.ok) return false;
+    const data = await res.json();
+    const items = Array.isArray(data) ? data : (data.items || []);
+    if (items.length === 0) return false;
+    const itemsCopy = items.map(it => ({ ...it }));
     await enrichPokemonItemsWithCatalog(itemsCopy);
-    computePokemonSummary(itemsCopy, vault.deleted_ids, vault.updated_at, 'supabase');
+    computePokemonSummary(itemsCopy, data.deleted_ids || [], data.updated_at || null, 'github-pages');
     return true;
   } catch (e) {
-    console.warn('Pokémon read-only fetch failed:', e);
+    console.warn('Pokémon fallback fetch failed:', e);
     return false;
   }
 }
