@@ -1,0 +1,1225 @@
+'use strict';
+
+// ============================================================
+// Configuration & Constants
+// ============================================================
+const SUPABASE_BASE_URL = 'https://gpvttfbvbwgseztpsibb.supabase.co';
+const SUPABASE_REST_URL = `${SUPABASE_BASE_URL}/rest/v1`;
+const SUPABASE_AUTH_URL = `${SUPABASE_BASE_URL}/auth/v1`;
+const SUPABASE_KEY = 'sb_publishable_GOIbDeTsXqcvz2tWiTv7nA_3fehgJf5';
+
+const POKEMON_CATALOG_URL = 'https://afjb98.github.io/Pokemon1/data/catalog_compact.json';
+
+const STORAGE_DATA_KEY = 'networth_data_v1';
+const STORAGE_SESSION_KEY = 'networth_supabase_session_v1';
+const STORAGE_POKEMON_CACHE_KEY = 'networth_pokemon_cache_v1';
+
+const TROY_OZ_IN_GRAMS = 31.1034768;
+const SATS_PER_BTC = 100_000_000;
+
+const CONDITION_FACTORS = {
+  M: 1.10,
+  NM: 1.00,
+  EX: 0.80,
+  GD: 0.62,
+  LP: 0.48,
+  PL: 0.35,
+  PO: 0.22
+};
+
+const ASSET_META = {
+  gold: { label: 'Gold', color: '#fbbf24', badgeClass: 'badge-gold' },
+  etf: { label: 'ETFs', color: '#34d399', badgeClass: 'badge-etf' },
+  btc: { label: 'Bitcoin', color: '#f97316', badgeClass: 'badge-btc' },
+  pokemon: { label: 'Pokémon', color: '#a78bfa', badgeClass: 'badge-pokemon' }
+};
+
+// ============================================================
+// Application State
+// ============================================================
+let state = {
+  positions: [], // { id, type: 'gold'|'etf'|'btc', name, ... }
+  snapshots: [], // { date: 'YYYY-MM-DD', totalEur, gold, etf, btc, pokemon }
+  updatedAt: null
+};
+
+let marketRates = {
+  goldEurPerGram: null,
+  goldEurPerOz: null,
+  goldSource: null,
+  btcEur: null,
+  btcSource: null,
+  etfs: {}, // ticker -> { price, name, updatedAt }
+  fileUpdatedAt: null
+};
+
+let pokemonState = {
+  items: [], // active single & sealed items
+  totalValueEur: 0,
+  activeCount: 0,
+  totalQty: 0,
+  singlesCount: 0,
+  sealedCount: 0,
+  updatedAt: null,
+  source: 'none' // 'supabase' | 'import' | 'cache' | 'none'
+};
+
+let activeTab = 'all';
+let activeRange = 'ALL';
+let netWorthVaultMissing = false;
+let cloudSyncTimer = null;
+
+let allocationChartInstance = null;
+let historyChartInstance = null;
+
+// ============================================================
+// Formatting & Helpers
+// ============================================================
+function fmtEuro(val) {
+  const num = Number(val) || 0;
+  return new Intl.NumberFormat('de-DE', {
+    style: 'currency',
+    currency: 'EUR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(num);
+}
+
+function fmtNumber(val, maxDecimals = 2) {
+  const num = Number(val) || 0;
+  return new Intl.NumberFormat('de-DE', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: maxDecimals
+  }).format(num);
+}
+
+function showToast(msg, duration = 3200) {
+  const el = document.getElementById('toastBanner');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => el.classList.add('hidden'), duration);
+}
+
+function todayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function uid(prefix = 'pos') {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+// ============================================================
+// Local Persistence
+// ============================================================
+function loadLocalState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_DATA_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      state.positions = Array.isArray(parsed.positions) ? parsed.positions : [];
+      state.snapshots = Array.isArray(parsed.snapshots) ? parsed.snapshots : [];
+      state.updatedAt = parsed.updatedAt || null;
+    }
+  } catch (e) {
+    console.warn('Could not parse local state:', e);
+  }
+
+  try {
+    const rawPoke = localStorage.getItem(STORAGE_POKEMON_CACHE_KEY);
+    if (rawPoke) {
+      const cached = JSON.parse(rawPoke);
+      if (cached && typeof cached.totalValueEur === 'number') {
+        pokemonState = { ...pokemonState, ...cached, source: 'cache' };
+      }
+    }
+  } catch (e) {}
+}
+
+function saveLocalState(skipCloud = false) {
+  state.updatedAt = new Date().toISOString();
+  try {
+    localStorage.setItem(STORAGE_DATA_KEY, JSON.stringify(state));
+  } catch (e) {}
+  if (!skipCloud) {
+    scheduleCloudSync();
+  }
+}
+
+function savePokemonCache() {
+  try {
+    localStorage.setItem(STORAGE_POKEMON_CACHE_KEY, JSON.stringify({
+      items: pokemonState.items,
+      totalValueEur: pokemonState.totalValueEur,
+      activeCount: pokemonState.activeCount,
+      totalQty: pokemonState.totalQty,
+      singlesCount: pokemonState.singlesCount,
+      sealedCount: pokemonState.sealedCount,
+      updatedAt: pokemonState.updatedAt
+    }));
+  } catch (e) {}
+}
+
+// ============================================================
+// Supabase Authentication (Shared with Pokémon App)
+// ============================================================
+function getSession() {
+  try {
+    const raw = localStorage.getItem(STORAGE_SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveSession(session) {
+  try {
+    localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(session));
+  } catch (e) {}
+}
+
+function clearSession() {
+  try {
+    localStorage.removeItem(STORAGE_SESSION_KEY);
+  } catch (e) {}
+}
+
+async function getValidAccessToken() {
+  const sess = getSession();
+  if (!sess || !sess.access_token) return null;
+
+  if (sess.expires_at && Date.now() < sess.expires_at - 60000) {
+    return sess.access_token;
+  }
+
+  if (!sess.refresh_token) {
+    clearSession();
+    return null;
+  }
+
+  try {
+    const res = await fetch(`${SUPABASE_AUTH_URL}/token?grant_type=refresh_token`, {
+      method: 'POST',
+      headers: {
+        'apikey': SUPABASE_KEY,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ refresh_token: sess.refresh_token })
+    });
+    if (!res.ok) {
+      clearSession();
+      return null;
+    }
+    const data = await res.json();
+    const updated = {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token || sess.refresh_token,
+      expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+      email: data.user?.email || sess.email
+    };
+    saveSession(updated);
+    return updated.access_token;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function signIn(email, password) {
+  const res = await fetch(`${SUPABASE_AUTH_URL}/token?grant_type=password`, {
+    method: 'POST',
+    headers: {
+      'apikey': SUPABASE_KEY,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ email, password })
+  });
+  const data = await res.json();
+  if (!res.ok || !data.access_token) {
+    throw new Error(data.error_description || data.msg || 'Anmeldung fehlgeschlagen.');
+  }
+  const session = {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+    email: data.user?.email || email
+  };
+  saveSession(session);
+  return session;
+}
+
+function updateAuthUi() {
+  const sess = getSession();
+  const dot = document.getElementById('syncDot');
+  const label = document.getElementById('authStatusLabel');
+  const btnLogout = document.getElementById('btnLogout');
+  if (sess && sess.access_token) {
+    dot.classList.add('online');
+    label.textContent = sess.email ? sess.email.split('@')[0] : 'Verbunden';
+    btnLogout.classList.remove('hidden');
+  } else {
+    dot.classList.remove('online');
+    label.textContent = 'Login';
+    btnLogout.classList.add('hidden');
+  }
+}
+
+// ============================================================
+// NetWorth Cloud Sync (net_worth_vault)
+// ============================================================
+async function syncNetWorthFromCloud() {
+  const token = await getValidAccessToken();
+  if (!token) return;
+
+  try {
+    const res = await fetch(`${SUPABASE_REST_URL}/net_worth_vault?id=eq.main&select=positions,snapshots,updated_at`, {
+      headers: {
+        'apikey': SUPABASE_KEY,
+        'Authorization': `Bearer ${token}`
+      }
+    });
+    if (res.status === 404) {
+      netWorthVaultMissing = true;
+      return;
+    }
+    if (!res.ok) return;
+    netWorthVaultMissing = false;
+    const rows = await res.json();
+    const cloud = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+    if (!cloud) {
+      if (state.positions.length > 0 || state.snapshots.length > 0) {
+        await pushNetWorthToCloud();
+      }
+      return;
+    }
+
+    const cloudMs = cloud.updated_at ? Date.parse(cloud.updated_at) : 0;
+    const localMs = state.updatedAt ? Date.parse(state.updatedAt) : 0;
+
+    if (cloudMs > localMs || (state.positions.length === 0 && (cloud.positions || []).length > 0)) {
+      state.positions = Array.isArray(cloud.positions) ? cloud.positions : [];
+      state.snapshots = mergeSnapshots(state.snapshots, Array.isArray(cloud.snapshots) ? cloud.snapshots : []);
+      state.updatedAt = cloud.updated_at;
+      saveLocalState(true);
+    } else if (localMs > cloudMs) {
+      await pushNetWorthToCloud();
+    }
+  } catch (e) {
+    console.warn('NetWorth cloud sync error:', e);
+  }
+}
+
+function scheduleCloudSync() {
+  if (netWorthVaultMissing) return;
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(pushNetWorthToCloud, 500);
+}
+
+async function pushNetWorthToCloud() {
+  if (netWorthVaultMissing) return;
+  const token = await getValidAccessToken();
+  if (!token) return;
+  try {
+    const res = await fetch(`${SUPABASE_REST_URL}/net_worth_vault?on_conflict=id`, {
+      method: 'POST',
+      headers: {
+        'apikey': SUPABASE_KEY,
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'Prefer': 'resolution=merge-duplicates,return=minimal'
+      },
+      body: JSON.stringify({
+        id: 'main',
+        positions: state.positions,
+        snapshots: state.snapshots,
+        updated_at: state.updatedAt || new Date().toISOString()
+      })
+    });
+    if (res.status === 404) {
+      netWorthVaultMissing = true;
+    }
+  } catch (e) {}
+}
+
+// ============================================================
+// Pokémon Read-Only Connector (Exact app.js Valuation Logic)
+// ============================================================
+function hasBuyPrice(item) {
+  return Boolean(
+    item &&
+    item.buyPrice !== null &&
+    item.buyPrice !== undefined &&
+    item.buyPrice !== '' &&
+    !Number.isNaN(Number(item.buyPrice))
+  );
+}
+
+function applyConditionPrice(basePrice, condition = 'NM', isSealed = false) {
+  if (basePrice == null || Number.isNaN(Number(basePrice))) return null;
+  const factor = isSealed
+    ? (CONDITION_FACTORS[condition] != null && CONDITION_FACTORS[condition] < 1 ? CONDITION_FACTORS[condition] : 1)
+    : (CONDITION_FACTORS[condition] ?? 1);
+  return Number((Number(basePrice) * factor).toFixed(2));
+}
+
+function getBaseDePrice(item) {
+  if (item.marketPrices?.dePrice != null) return Number(item.marketPrices.dePrice);
+  if (item.type === 'sealed' && item.marketPrices?.trend != null) return Number(item.marketPrices.trend);
+  if (item.marketPrices?.low != null) return Number(item.marketPrices.low);
+  return null;
+}
+
+function getUnitDePrice(item) {
+  if (!item || item.type === 'expense' || item.type === 'sold') return 0;
+  if (item.customLowPrice !== null && item.customLowPrice !== undefined && item.customLowPrice !== '') {
+    return Number(item.customLowPrice);
+  }
+  const baseDe = getBaseDePrice(item);
+  if (baseDe != null) {
+    return applyConditionPrice(baseDe, item.condition || 'NM', item.type === 'sealed');
+  }
+  return hasBuyPrice(item) ? Number(item.buyPrice) : 0;
+}
+
+async function enrichPokemonItemsWithCatalog(items) {
+  if (!Array.isArray(items) || items.length === 0) return;
+  try {
+    const res = await fetch(`${POKEMON_CATALOG_URL}?d=${todayIso()}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const list = data.items || [];
+    const byId = new Map();
+    for (const row of list) {
+      byId.set(Number(row[0]), row);
+    }
+
+    for (const item of items) {
+      if (!item.idProduct || item.type === 'expense' || item.type === 'sold') continue;
+      const row = byId.get(Number(item.idProduct));
+      if (!row) continue;
+      const [, , , , , , , stdDePrice, stdLow, stdTrend, stdAvg30, , , holoRow] = row;
+      const useHolo = Boolean(item.isHolo) && Array.isArray(holoRow);
+      item.marketPrices = {
+        ...(item.marketPrices || {}),
+        dePrice: (useHolo ? (holoRow[0] ?? stdDePrice) : stdDePrice) ?? item.marketPrices?.dePrice ?? null,
+        low: (useHolo ? (holoRow[1] ?? stdLow) : stdLow) ?? item.marketPrices?.low ?? null,
+        trend: (useHolo ? (holoRow[2] ?? stdTrend) : stdTrend) ?? item.marketPrices?.trend ?? null,
+        avg30: (useHolo ? (holoRow[3] ?? stdAvg30) : stdAvg30) ?? item.marketPrices?.avg30 ?? null
+      };
+    }
+  } catch (e) {
+    console.warn('Could not enrich Pokémon catalog:', e);
+  }
+}
+
+function computePokemonSummary(rawItems, deletedIdsArr = [], updatedAt = null, source = 'supabase') {
+  const deletedIds = new Set(Array.isArray(deletedIdsArr) ? deletedIdsArr : []);
+  for (const it of (rawItems || [])) {
+    if (it?.type === 'expense' && it.openedAll && it.sourceSealedId) deletedIds.add(it.sourceSealedId);
+    if (it?.type === 'sold' && it.soldAll && it.sourceItemId) deletedIds.add(it.sourceItemId);
+  }
+
+  let totalValueEur = 0;
+  let activeCount = 0;
+  let totalQty = 0;
+  let singlesCount = 0;
+  let sealedCount = 0;
+  const activeItems = [];
+
+  for (const item of (rawItems || [])) {
+    if (!item || deletedIds.has(item.id)) continue;
+    if (item.type === 'expense' || item.type === 'sold') continue;
+
+    const qty = Number(item.quantity) || 1;
+    const unitVal = getUnitDePrice(item);
+    const totalVal = unitVal * qty;
+
+    totalValueEur += totalVal;
+    activeCount++;
+    totalQty += qty;
+    if (item.type === 'sealed') sealedCount += qty;
+    else singlesCount += qty;
+
+    activeItems.push({
+      id: item.id,
+      name: item.displayNameDe || item.name || 'Unbekannt',
+      type: item.type || 'single',
+      condition: item.condition || 'NM',
+      quantity: qty,
+      unitVal,
+      totalVal
+    });
+  }
+
+  activeItems.sort((a, b) => b.totalVal - a.totalVal);
+
+  pokemonState = {
+    items: activeItems,
+    totalValueEur,
+    activeCount,
+    totalQty,
+    singlesCount,
+    sealedCount,
+    updatedAt: updatedAt || new Date().toISOString(),
+    source
+  };
+  savePokemonCache();
+}
+
+async function fetchPokemonPortfolioReadOnly() {
+  const token = await getValidAccessToken();
+  if (!token) return false;
+
+  try {
+    const res = await fetch(`${SUPABASE_REST_URL}/owner_vault?id=eq.main&select=items,deleted_ids,updated_at`, {
+      headers: {
+        'apikey': SUPABASE_KEY,
+        'Authorization': `Bearer ${token}`
+      }
+    });
+    if (!res.ok) return false;
+    const rows = await res.json();
+    const vault = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+    if (!vault || !Array.isArray(vault.items)) return false;
+
+    const itemsCopy = vault.items.map(it => ({ ...it }));
+    await enrichPokemonItemsWithCatalog(itemsCopy);
+    computePokemonSummary(itemsCopy, vault.deleted_ids, vault.updated_at, 'supabase');
+    return true;
+  } catch (e) {
+    console.warn('Pokémon read-only fetch failed:', e);
+    return false;
+  }
+}
+
+// ============================================================
+// Market Rates (Static market_prices.json + Live Browser APIs)
+// ============================================================
+async function fetchMarketRates() {
+  // 1. Fetch automated GitHub Action JSON (ETFs & Gold Spot)
+  try {
+    const res = await fetch(`./data/market_prices.json?t=${Date.now()}`);
+    if (res.ok) {
+      const data = await res.json();
+      marketRates.fileUpdatedAt = data.updatedAt || null;
+      if (data.goldEurPerGram) {
+        marketRates.goldEurPerGram = Number(data.goldEurPerGram);
+        marketRates.goldEurPerOz = Number(data.goldEurPerOz || (data.goldEurPerGram * TROY_OZ_IN_GRAMS));
+        marketRates.goldSource = 'market_prices.json';
+      }
+      if (data.btcEur) {
+        marketRates.btcEur = Number(data.btcEur);
+        marketRates.btcSource = 'market_prices.json';
+      }
+      if (data.etfs && typeof data.etfs === 'object') {
+        marketRates.etfs = data.etfs;
+      }
+    }
+  } catch (e) {}
+
+  // 2. Live BTC (Coinbase CORS-free) + CoinGecko (BTC + Gold-Token fallback)
+  try {
+    const cbRes = await fetch('https://api.coinbase.com/v2/prices/BTC-EUR/spot');
+    if (cbRes.ok) {
+      const cb = await cbRes.json();
+      const amt = Number(cb?.data?.amount);
+      if (amt > 0) {
+        marketRates.btcEur = amt;
+        marketRates.btcSource = 'Coinbase Live';
+      }
+    }
+  } catch (e) {}
+
+  try {
+    const cgRes = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,pax-gold&vs_currencies=eur');
+    if (cgRes.ok) {
+      const cg = await cgRes.json();
+      if (!marketRates.btcEur && cg?.bitcoin?.eur) {
+        marketRates.btcEur = Number(cg.bitcoin.eur);
+        marketRates.btcSource = 'CoinGecko Live';
+      }
+      if (!marketRates.goldEurPerOz && cg?.['pax-gold']?.eur) {
+        const oz = Number(cg['pax-gold'].eur);
+        marketRates.goldEurPerOz = oz;
+        marketRates.goldEurPerGram = oz / TROY_OZ_IN_GRAMS;
+        marketRates.goldSource = 'PAXG Spot Proxy';
+      }
+    }
+  } catch (e) {}
+}
+
+// ============================================================
+// Valuation Engine
+// ============================================================
+function getGoldGrams(pos) {
+  const amt = Number(pos.amount) || 0;
+  const purity = Number(pos.purity) || 1;
+  const rawGrams = pos.unit === 'oz' ? amt * TROY_OZ_IN_GRAMS : amt;
+  return rawGrams * purity;
+}
+
+function getBtcAmount(pos) {
+  const amt = Number(pos.amount) || 0;
+  return pos.unit === 'sats' ? amt / SATS_PER_BTC : amt;
+}
+
+function getEtfUnitPrice(pos) {
+  const ticker = (pos.ticker || '').trim().toUpperCase();
+  if (ticker && marketRates.etfs[ticker]?.price > 0) {
+    return { price: Number(marketRates.etfs[ticker].price), source: 'Auto-Kurs' };
+  }
+  if (pos.manualPrice != null && pos.manualPrice !== '' && Number(pos.manualPrice) > 0) {
+    return { price: Number(pos.manualPrice), source: 'Manuell' };
+  }
+  return { price: 0, source: 'Kein Kurs' };
+}
+
+function getPositionValueEur(pos) {
+  if (pos.type === 'gold') {
+    const g = getGoldGrams(pos);
+    return g * (marketRates.goldEurPerGram || 0);
+  }
+  if (pos.type === 'etf') {
+    const shares = Number(pos.shares) || 0;
+    return shares * getEtfUnitPrice(pos).price;
+  }
+  if (pos.type === 'btc') {
+    return getBtcAmount(pos) * (marketRates.btcEur || 0);
+  }
+  return 0;
+}
+
+function calculateTotals() {
+  let gold = 0;
+  let goldGrams = 0;
+  let etf = 0;
+  let etfCount = 0;
+  let btc = 0;
+  let btcAmount = 0;
+
+  for (const pos of state.positions) {
+    const val = getPositionValueEur(pos);
+    if (pos.type === 'gold') {
+      gold += val;
+      goldGrams += getGoldGrams(pos);
+    } else if (pos.type === 'etf') {
+      etf += val;
+      etfCount++;
+    } else if (pos.type === 'btc') {
+      btc += val;
+      btcAmount += getBtcAmount(pos);
+    }
+  }
+
+  const pokemon = Number(pokemonState.totalValueEur) || 0;
+  const totalEur = gold + etf + btc + pokemon;
+
+  return { gold, goldGrams, etf, etfCount, btc, btcAmount, pokemon, totalEur };
+}
+
+// ============================================================
+// Snapshots (History)
+// ============================================================
+function mergeSnapshots(localArr = [], cloudArr = []) {
+  const map = new Map();
+  for (const s of [...localArr, ...cloudArr]) {
+    if (s && s.date) map.set(s.date, s);
+  }
+  return [...map.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function recordSnapshot(forceToast = false) {
+  const totals = calculateTotals();
+  if (totals.totalEur <= 0 && !forceToast) return;
+
+  const today = todayIso();
+  const entry = {
+    date: today,
+    totalEur: Number(totals.totalEur.toFixed(2)),
+    gold: Number(totals.gold.toFixed(2)),
+    etf: Number(totals.etf.toFixed(2)),
+    btc: Number(totals.btc.toFixed(2)),
+    pokemon: Number(totals.pokemon.toFixed(2))
+  };
+
+  const idx = state.snapshots.findIndex(s => s.date === today);
+  if (idx >= 0) {
+    state.snapshots[idx] = entry;
+  } else {
+    state.snapshots.push(entry);
+    state.snapshots.sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  saveLocalState();
+  if (forceToast) {
+    showToast(`Snapshot für ${today} gespeichert (${fmtEuro(entry.totalEur)})`);
+  }
+  renderHistoryChart();
+}
+
+// ============================================================
+// Rendering
+// ============================================================
+function renderAll() {
+  const totals = calculateTotals();
+  renderHeroAndKpis(totals);
+  renderAllocationChart(totals);
+  renderHistoryChart();
+  renderPositionsList();
+  renderRatesDebug();
+}
+
+function renderHeroAndKpis(t) {
+  document.getElementById('totalNetWorth').textContent = fmtEuro(t.totalEur);
+
+  const share = (val) => (t.totalEur > 0 ? `${((val / t.totalEur) * 100).toFixed(1).replace('.', ',')} %` : '0 %');
+
+  document.getElementById('goldTotalValue').textContent = fmtEuro(t.gold);
+  document.getElementById('goldShare').textContent = share(t.gold);
+  document.getElementById('goldMeta').textContent = `${fmtNumber(t.goldGrams, 2)} g • ${marketRates.goldEurPerGram ? fmtEuro(marketRates.goldEurPerGram) + '/g' : '— €/g'}`;
+
+  document.getElementById('etfTotalValue').textContent = fmtEuro(t.etf);
+  document.getElementById('etfShare').textContent = share(t.etf);
+  document.getElementById('etfMeta').textContent = `${t.etfCount} ${t.etfCount === 1 ? 'Position' : 'Positionen'}`;
+
+  document.getElementById('btcTotalValue').textContent = fmtEuro(t.btc);
+  document.getElementById('btcShare').textContent = share(t.btc);
+  document.getElementById('btcMeta').textContent = `${fmtNumber(t.btcAmount, 6)} BTC • ${marketRates.btcEur ? fmtEuro(marketRates.btcEur) : '— €/BTC'}`;
+
+  document.getElementById('pokemonTotalValue').textContent = fmtEuro(t.pokemon);
+  document.getElementById('pokemonShare').textContent = share(t.pokemon);
+  document.getElementById('pokemonMeta').textContent = pokemonState.source === 'none'
+    ? 'Login für Live-Daten'
+    : `Read-only • ${pokemonState.activeCount} Pos. (${pokemonState.totalQty} Stk.)`;
+
+  const timeStr = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  document.getElementById('lastUpdatedText').textContent = `Stand heute ${timeStr} Uhr • BTC ${marketRates.btcSource || '—'} • Gold ${marketRates.goldSource || '—'}`;
+
+  // Breakdown bar
+  const bar = document.getElementById('heroBreakdownBar');
+  bar.innerHTML = '';
+  const classes = [
+    { key: 'gold', val: t.gold },
+    { key: 'etf', val: t.etf },
+    { key: 'btc', val: t.btc },
+    { key: 'pokemon', val: t.pokemon }
+  ];
+  for (const c of classes) {
+    if (t.totalEur <= 0 || c.val <= 0) continue;
+    const seg = document.createElement('div');
+    seg.className = 'breakdown-seg';
+    seg.style.width = `${(c.val / t.totalEur) * 100}%`;
+    seg.style.background = ASSET_META[c.key].color;
+    bar.appendChild(seg);
+  }
+}
+
+function renderAllocationChart(t) {
+  const legendEl = document.getElementById('allocationLegend');
+  const entries = [
+    { key: 'gold', val: t.gold },
+    { key: 'etf', val: t.etf },
+    { key: 'btc', val: t.btc },
+    { key: 'pokemon', val: t.pokemon }
+  ];
+
+  legendEl.innerHTML = entries.map(e => {
+    const pct = t.totalEur > 0 ? ((e.val / t.totalEur) * 100).toFixed(1).replace('.', ',') : '0,0';
+    return `
+      <div class="legend-row">
+        <div class="legend-left">
+          <span class="legend-swatch" style="background:${ASSET_META[e.key].color}"></span>
+          <span>${ASSET_META[e.key].label}</span>
+        </div>
+        <span><strong>${fmtEuro(e.val)}</strong> <span class="panel-sub">(${pct} %)</span></span>
+      </div>
+    `;
+  }).join('');
+
+  if (typeof Chart === 'undefined') return;
+  const ctx = document.getElementById('allocationChart').getContext('2d');
+  const hasAny = t.totalEur > 0;
+  const dataVals = hasAny ? entries.map(e => e.val) : [1];
+  const dataColors = hasAny ? entries.map(e => ASSET_META[e.key].color) : ['rgba(148,163,184,0.2)'];
+
+  if (allocationChartInstance) {
+    allocationChartInstance.data.datasets[0].data = dataVals;
+    allocationChartInstance.data.datasets[0].backgroundColor = dataColors;
+    allocationChartInstance.update();
+    return;
+  }
+
+  allocationChartInstance = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: hasAny ? entries.map(e => ASSET_META[e.key].label) : ['Leer'],
+      datasets: [{
+        data: dataVals,
+        backgroundColor: dataColors,
+        borderWidth: 0,
+        hoverOffset: 4
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: '68%',
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          enabled: hasAny,
+          callbacks: {
+            label: (c) => `${c.label}: ${fmtEuro(c.raw)}`
+          }
+        }
+      }
+    }
+  });
+}
+
+function filterSnapshotsByRange(snapshots, range) {
+  if (range === 'ALL' || snapshots.length === 0) return snapshots;
+  const now = new Date();
+  const days = range === '1M' ? 30 : range === '3M' ? 90 : 365;
+  const cutoff = new Date(now.getTime() - days * 86400000).toISOString().slice(0, 10);
+  return snapshots.filter(s => s.date >= cutoff);
+}
+
+function renderHistoryChart() {
+  const filtered = filterSnapshotsByRange(state.snapshots, activeRange);
+  const infoEl = document.getElementById('historyInfoText');
+  infoEl.textContent = filtered.length > 0
+    ? `${filtered.length} ${filtered.length === 1 ? 'Snapshot' : 'Snapshots'} im Zeitraum`
+    : 'Noch keine Verlaufsdaten gespeichert.';
+
+  if (typeof Chart === 'undefined') return;
+  const ctx = document.getElementById('historyChart').getContext('2d');
+  const labels = filtered.map(s => s.date.slice(5).split('-').reverse().join('.'));
+  const vals = filtered.map(s => s.totalEur);
+
+  if (historyChartInstance) {
+    historyChartInstance.data.labels = labels;
+    historyChartInstance.data.datasets[0].data = vals;
+    historyChartInstance.update();
+    return;
+  }
+
+  historyChartInstance = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Gesamtvermögen',
+        data: vals,
+        borderColor: '#60a5fa',
+        backgroundColor: 'rgba(96, 165, 250, 0.14)',
+        fill: true,
+        tension: 0.25,
+        pointRadius: 3,
+        pointBackgroundColor: '#60a5fa'
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (c) => fmtEuro(c.raw)
+          }
+        }
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          ticks: { color: '#94a3b8', maxTicksLimit: 7 }
+        },
+        y: {
+          grid: { color: 'rgba(148, 163, 184, 0.1)' },
+          ticks: {
+            color: '#94a3b8',
+            callback: (v) => fmtNumber(v, 0) + ' €'
+          }
+        }
+      }
+    }
+  });
+}
+
+function renderPositionsList() {
+  const container = document.getElementById('positionsContainer');
+  const rows = [];
+
+  if (activeTab === 'all' || activeTab === 'gold' || activeTab === 'etf' || activeTab === 'btc') {
+    for (const pos of state.positions) {
+      if (activeTab !== 'all' && pos.type !== activeTab) continue;
+      const val = getPositionValueEur(pos);
+      let meta = '';
+      if (pos.type === 'gold') {
+        const g = getGoldGrams(pos);
+        meta = `${fmtNumber(pos.amount, 3)} ${pos.unit} (${fmtNumber(g, 2)} g Feingold)`;
+      } else if (pos.type === 'etf') {
+        const { price, source } = getEtfUnitPrice(pos);
+        meta = `${pos.ticker || '—'} • ${fmtNumber(pos.shares, 4)} Anteile • Kurs: ${price > 0 ? fmtEuro(price) : '—'} (${source})`;
+      } else if (pos.type === 'btc') {
+        const btcAmt = getBtcAmount(pos);
+        meta = `${fmtNumber(btcAmt, 6)} BTC (${fmtNumber(Math.round(btcAmt * SATS_PER_BTC), 0)} Sats)`;
+      }
+
+      rows.push(`
+        <div class="pos-row">
+          <div class="pos-main">
+            <div class="pos-title-line">
+              <span class="asset-badge ${ASSET_META[pos.type].badgeClass}">${ASSET_META[pos.type].label}</span>
+              <span class="pos-name">${escapeHtml(pos.name)}</span>
+            </div>
+            <div class="pos-meta">${meta}</div>
+          </div>
+          <div class="pos-right">
+            <div class="pos-val">${fmtEuro(val)}</div>
+            <div class="btn-row">
+              <button class="ghost-btn" type="button" onclick="openEditPosition('${pos.id}')">Bearbeiten</button>
+              <button class="danger-btn" type="button" onclick="deletePosition('${pos.id}')">✕</button>
+            </div>
+          </div>
+        </div>
+      `);
+    }
+  }
+
+  if (activeTab === 'all' || activeTab === 'pokemon') {
+    if (activeTab === 'pokemon') {
+      if (pokemonState.items.length === 0) {
+        rows.push(`<div class="empty-state">Keine aktiven Pokémon-Artikel geladen. Melde dich oben rechts per Supabase-Login an oder lade eine <code>portfolio.json</code> in den Einstellungen.</div>`);
+      } else {
+        for (const p of pokemonState.items.slice(0, 60)) {
+          rows.push(`
+            <div class="pos-row">
+              <div class="pos-main">
+                <div class="pos-title-line">
+                  <span class="asset-badge badge-pokemon">${p.type === 'sealed' ? 'Sealed' : 'Single'}</span>
+                  <span class="pos-name">${escapeHtml(p.name)}</span>
+                </div>
+                <div class="pos-meta">${p.quantity}× • Zustand: ${escapeHtml(p.condition)} • Stückwert: ${fmtEuro(p.unitVal)}</div>
+              </div>
+              <div class="pos-right">
+                <div class="pos-val">${fmtEuro(p.totalVal)}</div>
+              </div>
+            </div>
+          `);
+        }
+        if (pokemonState.items.length > 60) {
+          rows.push(`<div class="empty-state">… und ${pokemonState.items.length - 60} weitere Artikel in der Pokémon-App.</div>`);
+        }
+      }
+    } else if (pokemonState.totalValueEur > 0) {
+      rows.push(`
+        <div class="pos-row">
+          <div class="pos-main">
+            <div class="pos-title-line">
+              <span class="asset-badge badge-pokemon">Pokémon</span>
+              <span class="pos-name">Gesamtes aktives Pokémon-Portfolio (Read-Only)</span>
+            </div>
+            <div class="pos-meta">${pokemonState.activeCount} Positionen (${pokemonState.totalQty} Stk.: ${pokemonState.singlesCount} Singles, ${pokemonState.sealedCount} Sealed)</div>
+          </div>
+          <div class="pos-right">
+            <div class="pos-val">${fmtEuro(pokemonState.totalValueEur)}</div>
+            <a class="ghost-btn link-btn" href="https://afjb98.github.io/Pokemon1/" target="_blank" rel="noopener">Öffnen ↗</a>
+          </div>
+        </div>
+      `);
+    }
+  }
+
+  if (rows.length === 0) {
+    container.innerHTML = `<div class="empty-state">Noch keine Positionen vorhanden. Klicke auf <strong>+ Position hinzufügen</strong>, um Gold, ETFs oder Bitcoin einzutragen.</div>`;
+  } else {
+    container.innerHTML = rows.join('');
+  }
+}
+
+function renderRatesDebug() {
+  const box = document.getElementById('ratesDebugBox');
+  if (!box) return;
+  const etfKeys = Object.keys(marketRates.etfs);
+  const lines = [
+    `BTC/EUR: ${marketRates.btcEur ? fmtEuro(marketRates.btcEur) : '—'} (${marketRates.btcSource || '—'})`,
+    `Gold/g: ${marketRates.goldEurPerGram ? fmtEuro(marketRates.goldEurPerGram) : '—'} (${marketRates.goldSource || '—'})`,
+    `ETFs geladen: ${etfKeys.length > 0 ? etfKeys.join(', ') : 'noch keine in market_prices.json'}`,
+    `Pokémon-Quelle: ${pokemonState.source} (${pokemonState.activeCount} aktive Pos.)`,
+    `Cloud-Sync (net_worth_vault): ${netWorthVaultMissing ? 'Tabelle noch nicht angelegt (lokal aktiv)' : (getSession() ? 'aktiv' : 'nicht angemeldet')}`
+  ];
+  box.textContent = lines.join('\n');
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// ============================================================
+// Position Modal (Add / Edit / Delete)
+// ============================================================
+function syncTypeFieldsVisibility() {
+  const type = document.getElementById('posType').value;
+  document.getElementById('fieldsGold').classList.toggle('hidden', type !== 'gold');
+  document.getElementById('fieldsEtf').classList.toggle('hidden', type !== 'etf');
+  document.getElementById('fieldsBtc').classList.toggle('hidden', type !== 'btc');
+}
+
+function openAddPosition(defaultType = null) {
+  document.getElementById('positionForm').reset();
+  document.getElementById('posId').value = '';
+  document.getElementById('positionModalTitle').textContent = 'Position hinzufügen';
+  const typeEl = document.getElementById('posType');
+  typeEl.disabled = false;
+  if (defaultType && ['gold', 'etf', 'btc'].includes(defaultType)) {
+    typeEl.value = defaultType;
+  } else if (['gold', 'etf', 'btc'].includes(activeTab)) {
+    typeEl.value = activeTab;
+  }
+  document.getElementById('goldPurity').value = '1';
+  syncTypeFieldsVisibility();
+  document.getElementById('positionModal').classList.remove('hidden');
+}
+
+window.openEditPosition = function (id) {
+  const pos = state.positions.find(p => p.id === id);
+  if (!pos) return;
+  document.getElementById('positionForm').reset();
+  document.getElementById('posId').value = pos.id;
+  document.getElementById('positionModalTitle').textContent = 'Position bearbeiten';
+  const typeEl = document.getElementById('posType');
+  typeEl.value = pos.type;
+  typeEl.disabled = true;
+  document.getElementById('posName').value = pos.name || '';
+
+  if (pos.type === 'gold') {
+    document.getElementById('goldAmount').value = pos.amount ?? '';
+    document.getElementById('goldUnit').value = pos.unit || 'g';
+    document.getElementById('goldPurity').value = pos.purity ?? 1;
+  } else if (pos.type === 'etf') {
+    document.getElementById('etfTicker').value = pos.ticker || '';
+    document.getElementById('etfShares').value = pos.shares ?? '';
+    document.getElementById('etfIsin').value = pos.isin || '';
+    document.getElementById('etfManualPrice').value = pos.manualPrice ?? '';
+  } else if (pos.type === 'btc') {
+    document.getElementById('btcAmount').value = pos.amount ?? '';
+    document.getElementById('btcUnit').value = pos.unit || 'btc';
+  }
+
+  syncTypeFieldsVisibility();
+  document.getElementById('positionModal').classList.remove('hidden');
+};
+
+window.deletePosition = function (id) {
+  state.positions = state.positions.filter(p => p.id !== id);
+  saveLocalState();
+  renderAll();
+  showToast('Position gelöscht');
+};
+
+function handlePositionSubmit(e) {
+  e.preventDefault();
+  const id = document.getElementById('posId').value;
+  const type = document.getElementById('posType').value;
+  const name = document.getElementById('posName').value.trim();
+  if (!name) return;
+
+  const payload = { id: id || uid(type), type, name };
+
+  if (type === 'gold') {
+    payload.amount = Number(document.getElementById('goldAmount').value) || 0;
+    payload.unit = document.getElementById('goldUnit').value;
+    payload.purity = Number(document.getElementById('goldPurity').value) || 1;
+  } else if (type === 'etf') {
+    payload.ticker = document.getElementById('etfTicker').value.trim().toUpperCase();
+    payload.shares = Number(document.getElementById('etfShares').value) || 0;
+    payload.isin = document.getElementById('etfIsin').value.trim().toUpperCase();
+    const mp = document.getElementById('etfManualPrice').value;
+    payload.manualPrice = mp !== '' ? Number(mp) : null;
+  } else if (type === 'btc') {
+    payload.amount = Number(document.getElementById('btcAmount').value) || 0;
+    payload.unit = document.getElementById('btcUnit').value;
+  }
+
+  if (id) {
+    const idx = state.positions.findIndex(p => p.id === id);
+    if (idx >= 0) state.positions[idx] = payload;
+  } else {
+    state.positions.push(payload);
+  }
+
+  saveLocalState();
+  document.getElementById('positionModal').classList.add('hidden');
+  renderAll();
+  showToast(id ? 'Position aktualisiert' : 'Position hinzugefügt');
+}
+
+// ============================================================
+// Backup Export / Import
+// ============================================================
+function exportBackupJson() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `networth-backup-${todayIso()}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function importBackupJson(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      if (Array.isArray(data.positions)) {
+        state.positions = data.positions;
+        state.snapshots = Array.isArray(data.snapshots) ? data.snapshots : state.snapshots;
+        saveLocalState();
+        renderAll();
+        showToast('Backup erfolgreich importiert');
+      }
+    } catch (e) {
+      showToast('Ungültige JSON-Datei');
+    }
+  };
+  reader.readAsText(file);
+}
+
+function importPokemonJson(file) {
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      const data = JSON.parse(reader.result);
+      const items = Array.isArray(data) ? data : (data.items || []);
+      await enrichPokemonItemsWithCatalog(items);
+      computePokemonSummary(items, data.deleted_ids || [], data.updated_at || new Date().toISOString(), 'import');
+      renderAll();
+      showToast(`Pokémon-Import: ${pokemonState.activeCount} aktive Positionen`);
+    } catch (e) {
+      showToast('Ungültige portfolio.json');
+    }
+  };
+  reader.readAsText(file);
+}
+
+// ============================================================
+// Bootstrap & Event Wiring
+// ============================================================
+async function refreshAllData() {
+  await Promise.all([
+    fetchMarketRates(),
+    syncNetWorthFromCloud(),
+    fetchPokemonPortfolioReadOnly()
+  ]);
+  recordSnapshot(false);
+  renderAll();
+}
+
+function wireEvents() {
+  document.getElementById('btnAddPositionHero').addEventListener('click', () => openAddPosition());
+  document.getElementById('btnAddPositionList').addEventListener('click', () => openAddPosition());
+  document.getElementById('btnClosePositionModal').addEventListener('click', () => document.getElementById('positionModal').classList.add('hidden'));
+  document.getElementById('btnCancelPosition').addEventListener('click', () => document.getElementById('positionModal').classList.add('hidden'));
+  document.getElementById('posType').addEventListener('change', syncTypeFieldsVisibility);
+  document.getElementById('positionForm').addEventListener('submit', handlePositionSubmit);
+
+  document.getElementById('btnRefreshAll').addEventListener('click', async () => {
+    showToast('Aktualisiere Kurse & Portfolio…');
+    await refreshAllData();
+    showToast('Aktualisiert');
+  });
+
+  document.getElementById('btnSaveSnapshot').addEventListener('click', () => recordSnapshot(true));
+
+  // Tabs & KPI card click-to-filter
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeTab = btn.dataset.tab;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+      renderPositionsList();
+    });
+  });
+
+  document.querySelectorAll('.kpi-card').forEach(card => {
+    card.addEventListener('click', () => {
+      const target = card.dataset.assetFilter;
+      activeTab = target;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === target));
+      renderPositionsList();
+    });
+  });
+
+  document.querySelectorAll('.range-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeRange = btn.dataset.range;
+      document.querySelectorAll('.range-btn').forEach(b => b.classList.toggle('active', b === btn));
+      renderHistoryChart();
+    });
+  });
+
+  // Auth modal
+  document.getElementById('btnAuthStatus').addEventListener('click', () => {
+    document.getElementById('authErrorMsg').classList.add('hidden');
+    document.getElementById('authModal').classList.remove('hidden');
+  });
+  document.getElementById('btnCloseAuthModal').addEventListener('click', () => document.getElementById('authModal').classList.add('hidden'));
+
+  document.getElementById('authForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = document.getElementById('authEmail').value.trim();
+    const pw = document.getElementById('authPassword').value;
+    const errEl = document.getElementById('authErrorMsg');
+    errEl.classList.add('hidden');
+    try {
+      await signIn(email, pw);
+      updateAuthUi();
+      document.getElementById('authModal').classList.add('hidden');
+      showToast('Angemeldet! Lade Cloud-Daten…');
+      await refreshAllData();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  });
+
+  document.getElementById('btnLogout').addEventListener('click', () => {
+    clearSession();
+    updateAuthUi();
+    document.getElementById('authModal').classList.add('hidden');
+    showToast('Abgemeldet');
+  });
+
+  // Settings modal
+  document.getElementById('btnOpenSettings').addEventListener('click', () => {
+    renderRatesDebug();
+    document.getElementById('settingsModal').classList.remove('hidden');
+  });
+  document.getElementById('btnCloseSettingsModal').addEventListener('click', () => document.getElementById('settingsModal').classList.add('hidden'));
+  document.getElementById('btnExportJson').addEventListener('click', exportBackupJson);
+  document.getElementById('inputImportJson').addEventListener('change', (e) => {
+    if (e.target.files?.[0]) importBackupJson(e.target.files[0]);
+  });
+  document.getElementById('inputImportPokemonJson').addEventListener('change', (e) => {
+    if (e.target.files?.[0]) importPokemonJson(e.target.files[0]);
+  });
+}
+
+async function init() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+  loadLocalState();
+  updateAuthUi();
+  wireEvents();
+  renderAll();
+  await refreshAllData();
+}
+
+document.addEventListener('DOMContentLoaded', init);
