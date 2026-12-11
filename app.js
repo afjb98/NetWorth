@@ -1016,34 +1016,50 @@ window.toggleAssetGroup = function (groupKey) {
   renderPositionsList();
 };
 
-function getPeriodPerf(periodsObj, fallbackSpark, fallbackPrev, fallbackChg) {
+function getPeriodPerf(pos, periodsObj, fallbackSpark, fallbackPrev, fallbackChg) {
+  if (activePerfRange === 'APP') {
+    const curVal = getPositionValueEur(pos);
+    const initVal = Number(pos.initialValueEur) || 0;
+    if (initVal > 0 && curVal > 0) {
+      const pct = Number((((curVal - initVal) / initVal) * 100).toFixed(2));
+      return {
+        sparkline: [initVal, curVal],
+        prevClose: initVal,
+        changePct: pct,
+        diffEur: curVal - initVal
+      };
+    }
+    return { sparkline: [], prevClose: null, changePct: null, diffEur: null };
+  }
   const p = periodsObj?.[activePerfRange];
   if (p) {
     return {
       sparkline: Array.isArray(p.sparkline) ? p.sparkline : [],
       prevClose: p.prevClose ?? null,
-      changePct: p.changePct ?? null
+      changePct: p.changePct ?? null,
+      diffEur: null
     };
   }
   if (activePerfRange === '1T') {
     return {
       sparkline: Array.isArray(fallbackSpark) ? fallbackSpark : [],
       prevClose: fallbackPrev ?? null,
-      changePct: fallbackChg ?? null
+      changePct: fallbackChg ?? null,
+      diffEur: null
     };
   }
-  return { sparkline: [], prevClose: null, changePct: null };
+  return { sparkline: [], prevClose: null, changePct: null, diffEur: null };
 }
 
 function renderStandardPosRow(pos) {
   const val = getPositionValueEur(pos);
   let meta = '';
-  let perf = { sparkline: [], prevClose: null, changePct: null };
+  let perf = { sparkline: [], prevClose: null, changePct: null, diffEur: null };
 
   if (pos.type === 'gold') {
     const g = getGoldGrams(pos);
     meta = `${fmtNumber(pos.amount, 3)} ${pos.unit} (${fmtNumber(g, 2)} g Feingold)`;
-    perf = getPeriodPerf(marketRates.goldPeriods, marketRates.goldSparkline, marketRates.goldPrevClose, marketRates.goldChangePct);
+    perf = getPeriodPerf(pos, marketRates.goldPeriods, marketRates.goldSparkline, marketRates.goldPrevClose, marketRates.goldChangePct);
   } else if (pos.type === 'etf') {
     const { price, source } = getEtfUnitPrice(pos);
     const spText = pos.sparplan?.amountEur > 0
@@ -1052,13 +1068,16 @@ function renderStandardPosRow(pos) {
     meta = `${pos.ticker || '—'} • ${fmtNumber(pos.shares, 4)} Anteile • Kurs: ${price > 0 ? fmtEuro(price) : '—'} (${source})${spText}`;
     const ticker = (pos.ticker || '').trim().toUpperCase();
     const etfData = ticker ? marketRates.etfs[ticker] : null;
-    if (etfData) {
-      perf = getPeriodPerf(etfData.periods, etfData.sparkline, etfData.prevClose, etfData.changePct);
-    }
+    perf = getPeriodPerf(pos, etfData?.periods, etfData?.sparkline, etfData?.prevClose, etfData?.changePct);
   } else if (pos.type === 'btc') {
     const btcAmt = getBtcAmount(pos);
     meta = `${fmtNumber(btcAmt, 6)} BTC (${fmtNumber(Math.round(btcAmt * SATS_PER_BTC), 0)} Sats)`;
-    perf = getPeriodPerf(marketRates.btcPeriods, marketRates.btcSparkline, marketRates.btcPrevClose, marketRates.btcChangePct);
+    perf = getPeriodPerf(pos, marketRates.btcPeriods, marketRates.btcSparkline, marketRates.btcPrevClose, marketRates.btcChangePct);
+  }
+
+  if (activePerfRange === 'APP' && perf.diffEur != null) {
+    const sign = perf.diffEur >= 0 ? '+' : '';
+    meta += ` • Seit ${pos.addedAt || 'Start'}: ${sign}${fmtEuro(perf.diffEur)}`;
   }
 
   const sparkHtml = buildSparklineSvg(perf.sparkline, perf.prevClose);
@@ -1338,8 +1357,18 @@ function handlePositionSubmit(e) {
 
   if (id) {
     const idx = state.positions.findIndex(p => p.id === id);
-    if (idx >= 0) state.positions[idx] = payload;
+    if (idx >= 0) {
+      const prev = state.positions[idx];
+      payload.initialValueEur = prev.initialValueEur;
+      payload.addedAt = prev.addedAt;
+      state.positions[idx] = payload;
+    }
   } else {
+    const curVal = getPositionValueEur(payload);
+    if (curVal > 0) {
+      payload.initialValueEur = Number(curVal.toFixed(2));
+      payload.addedAt = todayIso();
+    }
     state.positions.push(payload);
   }
 
@@ -1459,6 +1488,9 @@ function processSparplans() {
 
       const addedShares = pos.sparplan.amountEur / price;
       pos.shares = Number(((Number(pos.shares) || 0) + addedShares).toFixed(4));
+      if (pos.initialValueEur > 0) {
+        pos.initialValueEur = Number((pos.initialValueEur + pos.sparplan.amountEur).toFixed(2));
+      }
       pos.sparplan.lastBookedYm = candidate;
       cursor = candidate;
       changed = true;
@@ -1472,6 +1504,20 @@ function processSparplans() {
   }
 }
 
+function ensureInitialBaselines() {
+  let updated = false;
+  for (const pos of state.positions) {
+    if (pos.initialValueEur > 0) continue;
+    const val = getPositionValueEur(pos);
+    if (val > 0) {
+      pos.initialValueEur = Number(val.toFixed(2));
+      pos.addedAt = pos.addedAt || todayIso();
+      updated = true;
+    }
+  }
+  if (updated) saveLocalState();
+}
+
 // ============================================================
 // Bootstrap & Event Wiring
 // ============================================================
@@ -1481,6 +1527,7 @@ async function refreshAllData() {
     syncNetWorthFromCloud(),
     fetchPokemonPortfolioReadOnly()
   ]);
+  ensureInitialBaselines();
   processSparplans();
   recordSnapshot(false);
   renderAll();
