@@ -1,7 +1,56 @@
 {
-  "updatedAt": null,
-  "goldEurPerOz": null,
-  "goldEurPerGram": null,
-  "btcEur": null,
-  "etfs": {}
+  "updatedAt": "2026-12-11T19:39:55.602Z",
+  "goldEurPerOz": 3471.35,
+  "goldEurPerGram": 111.61,
+  "btcEur": 43228.85,
+  "etfs": {
+    "VWCE.DE": {
+      "price": 165,
+      "currency": "EUR",
+      "name": "Vanguard FTSE All-World U.ETF R",
+      "updatedAt": "2026-12-11T19:39:55.602Z"
+    },
+    "EUNL.DE": {
+      "price": 126.635,
+      "currency": "EUR",
+      "name": "iShsIII-Core MSCI World U.ETF R",
+      "updatedAt": "2026-12-11T19:39:55.602Z"
+    },
+    "IS3N.DE": {
+      "price": 43.943,
+      "currency": "EUR",
+      "name": "iShs Core MSCI EM IMI U.ETF   R",
+      "updatedAt": "2026-12-11T19:39:55.602Z"
+    },
+    "QDVE.DE": {
+      "price": 40.01,
+      "currency": "EUR",
+      "name": "iShsV-S&P 500 Inf.Te.Sec.U.ETFR",
+      "updatedAt": "2026-12-11T19:39:55.602Z"
+    },
+    "VUAA.DE": {
+      "price": 127.9,
+      "currency": "EUR",
+      "name": "Vanguard S&P 500 UCITS ETF    R",
+      "updatedAt": "2026-12-11T19:39:55.602Z"
+    },
+    "EXS1.DE": {
+      "price": 208.45,
+      "currency": "EUR",
+      "name": "iShares Core DAX UCITS ETF DE I",
+      "updatedAt": "2026-12-11T19:39:55.602Z"
+    },
+    "4GLD.DE": {
+      "price": 110.63,
+      "currency": "EUR",
+      "name": "DT.BOERSE COM. XETRA-GOLD",
+      "updatedAt": "2026-12-11T19:39:55.602Z"
+    },
+    "LYP6.DE": {
+      "price": 318.45,
+      "currency": "EUR",
+      "name": "AIS-Amundi Core Stoxx Eur.600 A",
+      "updatedAt": "2026-12-11T19:39:55.602Z"
+    }
+  }
 }
