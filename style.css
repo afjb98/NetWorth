@@ -439,7 +439,76 @@ button, .file-btn, .link-btn {
 .positions-list {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+}
+
+.asset-group {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.asset-group-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.asset-group-head:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.asset-group-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.asset-group-count {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.asset-group-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.asset-group-total {
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.asset-group-chevron {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  transition: transform 0.18s ease;
+}
+
+.asset-group.collapsed .asset-group-chevron {
+  transform: rotate(-90deg);
+}
+
+.asset-group-body {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+  padding: 0 10px 10px;
+}
+
+.asset-group.collapsed .asset-group-body {
+  display: none;
 }
 
 .pos-row {

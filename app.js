@@ -14,6 +14,7 @@ const POKEMON_PORTFOLIO_FALLBACK_URL = 'https://afjb98.github.io/Pokemon1/data/p
 const STORAGE_DATA_KEY = 'networth_data_v1';
 const STORAGE_SESSION_KEY = 'networth_supabase_session_v1';
 const STORAGE_POKEMON_CACHE_KEY = 'networth_pokemon_cache_v1';
+const STORAGE_COLLAPSED_KEY = 'networth_collapsed_groups_v1';
 
 const TROY_OZ_IN_GRAMS = 31.1034768;
 const SATS_PER_BTC = 100_000_000;
@@ -97,6 +98,10 @@ let activeRange = 'ALL';
 let authMode = 'login'; // 'login' | 'signup'
 let netWorthVaultMissing = false;
 let cloudSyncTimer = null;
+let collapsedGroups = {};
+try {
+  collapsedGroups = JSON.parse(localStorage.getItem(STORAGE_COLLAPSED_KEY) || '{}') || {};
+} catch (e) { collapsedGroups = {}; }
 
 let allocationChartInstance = null;
 let historyChartInstance = null;
@@ -922,98 +927,150 @@ function renderHistoryChart() {
   });
 }
 
+window.toggleAssetGroup = function (groupKey) {
+  collapsedGroups[groupKey] = !collapsedGroups[groupKey];
+  try {
+    localStorage.setItem(STORAGE_COLLAPSED_KEY, JSON.stringify(collapsedGroups));
+  } catch (e) {}
+  renderPositionsList();
+};
+
+function renderStandardPosRow(pos) {
+  const val = getPositionValueEur(pos);
+  let meta = '';
+  if (pos.type === 'gold') {
+    const g = getGoldGrams(pos);
+    meta = `${fmtNumber(pos.amount, 3)} ${pos.unit} (${fmtNumber(g, 2)} g Feingold)`;
+  } else if (pos.type === 'etf') {
+    const { price, source } = getEtfUnitPrice(pos);
+    const spText = pos.sparplan?.amountEur > 0
+      ? ` • Sparplan: ${fmtEuro(pos.sparplan.amountEur)}/Monat (am ${pos.sparplan.dayOfMonth}.)`
+      : '';
+    meta = `${pos.ticker || '—'} • ${fmtNumber(pos.shares, 4)} Anteile • Kurs: ${price > 0 ? fmtEuro(price) : '—'} (${source})${spText}`;
+  } else if (pos.type === 'btc') {
+    const btcAmt = getBtcAmount(pos);
+    meta = `${fmtNumber(btcAmt, 6)} BTC (${fmtNumber(Math.round(btcAmt * SATS_PER_BTC), 0)} Sats)`;
+  }
+
+  return `
+    <div class="pos-row">
+      <div class="pos-main">
+        <div class="pos-title-line">
+          <span class="asset-badge ${ASSET_META[pos.type].badgeClass}">${ASSET_META[pos.type].label}</span>
+          <span class="pos-name">${escapeHtml(pos.name)}</span>
+        </div>
+        <div class="pos-meta">${meta}</div>
+      </div>
+      <div class="pos-right">
+        <div class="pos-val">${fmtEuro(val)}</div>
+        <div class="btn-row">
+          <button class="ghost-btn" type="button" onclick="openEditPosition('${pos.id}')">Bearbeiten</button>
+          <button class="danger-btn" type="button" onclick="deletePosition('${pos.id}')">✕</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderGroupWrapper(groupKey, countLabel, totalVal, innerHtml) {
+  const isCollapsed = Boolean(collapsedGroups[groupKey]);
+  const meta = ASSET_META[groupKey];
+  return `
+    <div class="asset-group ${isCollapsed ? 'collapsed' : ''}">
+      <button class="asset-group-head" type="button" onclick="toggleAssetGroup('${groupKey}')">
+        <div class="asset-group-left">
+          <span class="asset-badge ${meta.badgeClass}">${meta.label}</span>
+          <span class="asset-group-count">${countLabel}</span>
+        </div>
+        <div class="asset-group-right">
+          <span class="asset-group-total">${fmtEuro(totalVal)}</span>
+          <span class="asset-group-chevron">▾</span>
+        </div>
+      </button>
+      <div class="asset-group-body">
+        ${innerHtml}
+      </div>
+    </div>
+  `;
+}
+
 function renderPositionsList() {
   const container = document.getElementById('positionsContainer');
-  const rows = [];
+  const groups = [];
 
-  if (activeTab === 'all' || activeTab === 'gold' || activeTab === 'etf' || activeTab === 'btc') {
-    for (const pos of state.positions) {
-      if (activeTab !== 'all' && pos.type !== activeTab) continue;
-      const val = getPositionValueEur(pos);
-      let meta = '';
-      if (pos.type === 'gold') {
-        const g = getGoldGrams(pos);
-        meta = `${fmtNumber(pos.amount, 3)} ${pos.unit} (${fmtNumber(g, 2)} g Feingold)`;
-      } else if (pos.type === 'etf') {
-        const { price, source } = getEtfUnitPrice(pos);
-        const spText = pos.sparplan?.amountEur > 0
-          ? ` • Sparplan: ${fmtEuro(pos.sparplan.amountEur)}/Monat (am ${pos.sparplan.dayOfMonth}.)`
-          : '';
-        meta = `${pos.ticker || '—'} • ${fmtNumber(pos.shares, 4)} Anteile • Kurs: ${price > 0 ? fmtEuro(price) : '—'} (${source})${spText}`;
-      } else if (pos.type === 'btc') {
-        const btcAmt = getBtcAmount(pos);
-        meta = `${fmtNumber(btcAmt, 6)} BTC (${fmtNumber(Math.round(btcAmt * SATS_PER_BTC), 0)} Sats)`;
-      }
+  for (const type of ['etf', 'gold', 'btc']) {
+    if (activeTab !== 'all' && activeTab !== type) continue;
+    const items = state.positions
+      .filter(p => p.type === type)
+      .sort((a, b) => getPositionValueEur(b) - getPositionValueEur(a));
 
-      rows.push(`
-        <div class="pos-row">
-          <div class="pos-main">
-            <div class="pos-title-line">
-              <span class="asset-badge ${ASSET_META[pos.type].badgeClass}">${ASSET_META[pos.type].label}</span>
-              <span class="pos-name">${escapeHtml(pos.name)}</span>
-            </div>
-            <div class="pos-meta">${meta}</div>
-          </div>
-          <div class="pos-right">
-            <div class="pos-val">${fmtEuro(val)}</div>
-            <div class="btn-row">
-              <button class="ghost-btn" type="button" onclick="openEditPosition('${pos.id}')">Bearbeiten</button>
-              <button class="danger-btn" type="button" onclick="deletePosition('${pos.id}')">✕</button>
-            </div>
-          </div>
-        </div>
-      `);
-    }
+    if (items.length === 0) continue;
+    const groupTotal = items.reduce((sum, p) => sum + getPositionValueEur(p), 0);
+    const countLabel = `${items.length} ${items.length === 1 ? 'Position' : 'Positionen'}`;
+    const innerHtml = items.map(renderStandardPosRow).join('');
+    groups.push({ type, total: groupTotal, html: renderGroupWrapper(type, countLabel, groupTotal, innerHtml) });
   }
 
   if (activeTab === 'all' || activeTab === 'pokemon') {
-    if (activeTab === 'pokemon') {
-      if (pokemonState.items.length === 0) {
-        rows.push(`<div class="empty-state">Keine aktiven Pokémon-Artikel geladen. Melde dich oben rechts per Supabase-Login an oder lade eine <code>portfolio.json</code> in den Einstellungen.</div>`);
-      } else {
-        for (const p of pokemonState.items.slice(0, 60)) {
-          rows.push(`
-            <div class="pos-row">
-              <div class="pos-main">
-                <div class="pos-title-line">
-                  <span class="asset-badge badge-pokemon">${p.type === 'sealed' ? 'Sealed' : 'Single'}</span>
-                  <span class="pos-name">${escapeHtml(p.name)}</span>
-                </div>
-                <div class="pos-meta">${p.quantity}× • Zustand: ${escapeHtml(p.condition)} • Stückwert: ${fmtEuro(p.unitVal)}</div>
+    if (pokemonState.items.length > 0 || pokemonState.totalValueEur > 0) {
+      let innerHtml = '';
+      if (activeTab === 'pokemon') {
+        innerHtml = pokemonState.items.slice(0, 60).map(p => `
+          <div class="pos-row">
+            <div class="pos-main">
+              <div class="pos-title-line">
+                <span class="asset-badge badge-pokemon">${p.type === 'sealed' ? 'Sealed' : 'Single'}</span>
+                <span class="pos-name">${escapeHtml(p.name)}</span>
               </div>
-              <div class="pos-right">
-                <div class="pos-val">${fmtEuro(p.totalVal)}</div>
-              </div>
+              <div class="pos-meta">${p.quantity}× • Zustand: ${escapeHtml(p.condition)} • Stückwert: ${fmtEuro(p.unitVal)}</div>
             </div>
-          `);
-        }
+            <div class="pos-right">
+              <div class="pos-val">${fmtEuro(p.totalVal)}</div>
+            </div>
+          </div>
+        `).join('');
         if (pokemonState.items.length > 60) {
-          rows.push(`<div class="empty-state">… und ${pokemonState.items.length - 60} weitere Artikel in der Pokémon-App.</div>`);
+          innerHtml += `<div class="empty-state">… und ${pokemonState.items.length - 60} weitere Artikel in der Pokémon-App.</div>`;
         }
-      }
-    } else if (pokemonState.totalValueEur > 0) {
-      rows.push(`
-        <div class="pos-row">
-          <div class="pos-main">
-            <div class="pos-title-line">
-              <span class="asset-badge badge-pokemon">Pokémon</span>
-              <span class="pos-name">Gesamtes aktives Pokémon-Portfolio (Read-Only)</span>
+      } else {
+        innerHtml = `
+          <div class="pos-row">
+            <div class="pos-main">
+              <div class="pos-title-line">
+                <span class="asset-badge badge-pokemon">Pokémon</span>
+                <span class="pos-name">Gesamtes aktives Pokémon-Portfolio (Read-Only)</span>
+              </div>
+              <div class="pos-meta">${pokemonState.activeCount} Positionen (${pokemonState.totalQty} Stk.: ${pokemonState.singlesCount} Singles, ${pokemonState.sealedCount} Sealed)</div>
             </div>
-            <div class="pos-meta">${pokemonState.activeCount} Positionen (${pokemonState.totalQty} Stk.: ${pokemonState.singlesCount} Singles, ${pokemonState.sealedCount} Sealed)</div>
+            <div class="pos-right">
+              <div class="pos-val">${fmtEuro(pokemonState.totalValueEur)}</div>
+              <a class="ghost-btn link-btn" href="https://afjb98.github.io/Pokemon1/" target="_blank" rel="noopener">Öffnen ↗</a>
+            </div>
           </div>
-          <div class="pos-right">
-            <div class="pos-val">${fmtEuro(pokemonState.totalValueEur)}</div>
-            <a class="ghost-btn link-btn" href="https://afjb98.github.io/Pokemon1/" target="_blank" rel="noopener">Öffnen ↗</a>
-          </div>
-        </div>
-      `);
+        `;
+      }
+      const countLabel = `${pokemonState.activeCount} Pos. (${pokemonState.totalQty} Stk.)`;
+      groups.push({
+        type: 'pokemon',
+        total: pokemonState.totalValueEur,
+        html: renderGroupWrapper('pokemon', countLabel, pokemonState.totalValueEur, innerHtml)
+      });
+    } else if (activeTab === 'pokemon') {
+      groups.push({
+        type: 'pokemon',
+        total: 0,
+        html: `<div class="empty-state">Keine aktiven Pokémon-Artikel geladen.</div>`
+      });
     }
   }
 
-  if (rows.length === 0) {
+  // Sort groups by total value descending
+  groups.sort((a, b) => b.total - a.total);
+
+  if (groups.length === 0) {
     container.innerHTML = `<div class="empty-state">Noch keine Positionen vorhanden. Klicke auf <strong>+ Position hinzufügen</strong>, um Gold, ETFs oder Bitcoin einzutragen.</div>`;
   } else {
-    container.innerHTML = rows.join('');
+    container.innerHTML = groups.map(g => g.html).join('');
   }
 }
 
