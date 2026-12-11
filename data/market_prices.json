@@ -1,68 +1,80 @@
 {
-  "updatedAt": "2026-12-11T19:50:54.694Z",
-  "goldEurPerOz": 3467.09,
-  "goldEurPerGram": 111.47,
-  "btcEur": 43265.87,
+  "updatedAt": "2026-12-11T19:51:56.672Z",
+  "goldEurPerOz": 3467.41,
+  "goldEurPerGram": 111.48,
+  "btcEur": 43265.98,
   "etfs": {
     "VWCE.DE": {
       "price": 165,
       "currency": "EUR",
       "name": "Vanguard FTSE All-World U.ETF R",
-      "updatedAt": "2026-12-11T19:50:54.694Z"
+      "updatedAt": "2026-12-11T19:51:56.672Z"
     },
     "EUNL.DE": {
       "price": 126.635,
       "currency": "EUR",
       "name": "iShsIII-Core MSCI World U.ETF R",
-      "updatedAt": "2026-12-11T19:50:54.694Z"
+      "updatedAt": "2026-12-11T19:51:56.672Z"
     },
     "IS3N.DE": {
       "price": 43.943,
       "currency": "EUR",
       "name": "iShs Core MSCI EM IMI U.ETF   R",
-      "updatedAt": "2026-12-11T19:50:54.694Z"
+      "updatedAt": "2026-12-11T19:51:56.672Z"
     },
     "QDVE.DE": {
       "price": 40.01,
       "currency": "EUR",
       "name": "iShsV-S&P 500 Inf.Te.Sec.U.ETFR",
-      "updatedAt": "2026-12-11T19:50:54.694Z"
+      "updatedAt": "2026-12-11T19:51:56.672Z"
     },
     "VUAA.DE": {
       "price": 127.9,
       "currency": "EUR",
       "name": "Vanguard S&P 500 UCITS ETF    R",
-      "updatedAt": "2026-12-11T19:50:54.694Z"
+      "updatedAt": "2026-12-11T19:51:56.672Z"
     },
     "EXS1.DE": {
       "price": 208.45,
       "currency": "EUR",
       "name": "iShares Core DAX UCITS ETF DE I",
-      "updatedAt": "2026-12-11T19:50:54.694Z"
+      "updatedAt": "2026-12-11T19:51:56.672Z"
     },
     "4GLD.DE": {
       "price": 110.63,
       "currency": "EUR",
       "name": "DT.BOERSE COM. XETRA-GOLD",
-      "updatedAt": "2026-12-11T19:50:54.694Z"
+      "updatedAt": "2026-12-11T19:51:56.672Z"
     },
     "LYP6.DE": {
       "price": 318.45,
       "currency": "EUR",
       "name": "AIS-Amundi Core Stoxx Eur.600 A",
-      "updatedAt": "2026-12-11T19:50:54.694Z"
+      "updatedAt": "2026-12-11T19:51:56.672Z"
     },
     "EUNM.DE": {
       "price": 51.498,
       "currency": "EUR",
       "name": "iShsIII-MSCI EM U.ETF USD(Acc)R",
-      "updatedAt": "2026-12-11T19:50:54.694Z"
+      "updatedAt": "2026-12-11T19:51:56.672Z"
     },
     "SCWX.DE": {
       "price": 11.818,
       "currency": "EUR",
       "name": "Scalable MSCI AC Wld XtrackersA",
-      "updatedAt": "2026-12-11T19:50:54.694Z"
+      "updatedAt": "2026-12-11T19:51:56.672Z"
+    },
+    "DEZ.DE": {
+      "price": 8.485,
+      "currency": "EUR",
+      "name": "DEUTZ AG                      I",
+      "updatedAt": "2026-12-11T19:51:56.672Z"
+    },
+    "ANT": {
+      "price": 111.9193,
+      "currency": "EUR",
+      "name": "Anthropic, PBC",
+      "updatedAt": "2026-12-11T19:51:56.672Z"
     }
   }
 }
