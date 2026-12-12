@@ -139,6 +139,13 @@ button, .file-btn, .link-btn {
   align-items: center;
   justify-content: center;
   font-size: 1rem;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.icon-btn.active {
+  background: rgba(59, 130, 246, 0.18);
+  border-color: rgba(96, 165, 250, 0.55);
+  color: #93c5fd;
 }
 
 .primary-btn {
@@ -774,6 +781,29 @@ button, .file-btn, .link-btn {
   border-radius: 999px;
   font-size: 0.84rem;
   box-shadow: var(--shadow);
+}
+
+/* Privacy Blur Mode */
+.hero-value,
+.kpi-value,
+.kpi-sub,
+.legend-val,
+.asset-group-total,
+.pos-val,
+.pos-meta {
+  transition: filter 0.18s ease;
+}
+
+body.privacy-blur .hero-value,
+body.privacy-blur .kpi-value,
+body.privacy-blur .kpi-sub,
+body.privacy-blur .legend-val,
+body.privacy-blur .asset-group-total,
+body.privacy-blur .pos-val,
+body.privacy-blur .pos-meta {
+  filter: blur(8px);
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* Responsive */

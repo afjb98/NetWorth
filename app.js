@@ -15,6 +15,7 @@ const STORAGE_DATA_KEY = 'networth_data_v1';
 const STORAGE_SESSION_KEY = 'networth_supabase_session_v1';
 const STORAGE_POKEMON_CACHE_KEY = 'networth_pokemon_cache_v1';
 const STORAGE_COLLAPSED_KEY = 'networth_collapsed_groups_v1';
+const STORAGE_PRIVACY_KEY = 'networth_privacy_blur_v1';
 
 const TROY_OZ_IN_GRAMS = 31.1034768;
 const SATS_PER_BTC = 100_000_000;
@@ -115,6 +116,39 @@ try {
 
 let allocationChartInstance = null;
 let historyChartInstance = null;
+let isPrivacyBlurred = false;
+try {
+  isPrivacyBlurred = localStorage.getItem(STORAGE_PRIVACY_KEY) === '1';
+} catch (e) { isPrivacyBlurred = false; }
+
+const EYE_OPEN_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
+const EYE_OFF_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`;
+
+function applyPrivacyState() {
+  document.body.classList.toggle('privacy-blur', isPrivacyBlurred);
+  const btn = document.getElementById('btnTogglePrivacy');
+  if (btn) {
+    btn.classList.toggle('active', isPrivacyBlurred);
+    btn.setAttribute('aria-pressed', String(isPrivacyBlurred));
+    btn.title = isPrivacyBlurred ? 'Werte einblenden' : 'Werte ausblenden';
+    btn.setAttribute('aria-label', btn.title);
+    btn.innerHTML = isPrivacyBlurred ? EYE_OFF_SVG : EYE_OPEN_SVG;
+  }
+  if (historyChartInstance) {
+    historyChartInstance.update();
+  }
+  if (allocationChartInstance) {
+    allocationChartInstance.update();
+  }
+}
+
+function togglePrivacyMode() {
+  isPrivacyBlurred = !isPrivacyBlurred;
+  try {
+    localStorage.setItem(STORAGE_PRIVACY_KEY, isPrivacyBlurred ? '1' : '0');
+  } catch (e) {}
+  applyPrivacyState();
+}
 
 // ============================================================
 // Formatting & Helpers
@@ -908,7 +942,7 @@ function renderAllocationChart(t) {
           <span class="legend-swatch" style="background:${ASSET_META[e.key].color}"></span>
           <span>${ASSET_META[e.key].label}</span>
         </div>
-        <span><strong>${fmtEuro(e.val)}</strong> <span class="panel-sub">(${pct} %)</span></span>
+        <span><strong class="legend-val">${fmtEuro(e.val)}</strong> <span class="panel-sub">(${pct} %)</span></span>
       </div>
     `;
   }).join('');
@@ -946,7 +980,7 @@ function renderAllocationChart(t) {
         tooltip: {
           enabled: hasAny,
           callbacks: {
-            label: (c) => `${c.label}: ${fmtEuro(c.raw)}`
+            label: (c) => isPrivacyBlurred ? `${c.label}: ••• €` : `${c.label}: ${fmtEuro(c.raw)}`
           }
         }
       }
@@ -1003,7 +1037,7 @@ function renderHistoryChart() {
         legend: { display: false },
         tooltip: {
           callbacks: {
-            label: (c) => fmtEuro(c.raw)
+            label: (c) => isPrivacyBlurred ? '••• €' : fmtEuro(c.raw)
           }
         }
       },
@@ -1016,7 +1050,7 @@ function renderHistoryChart() {
           grid: { color: 'rgba(148, 163, 184, 0.1)' },
           ticks: {
             color: '#94a3b8',
-            callback: (v) => fmtNumber(v, 0) + ' €'
+            callback: (v) => isPrivacyBlurred ? '••• €' : fmtNumber(v, 0) + ' €'
           }
         }
       }
@@ -1568,6 +1602,8 @@ function wireEvents() {
   document.getElementById('etfIsin').addEventListener('input', handleIsinInput);
   document.getElementById('positionForm').addEventListener('submit', handlePositionSubmit);
 
+  document.getElementById('btnTogglePrivacy').addEventListener('click', togglePrivacyMode);
+
   document.getElementById('btnRefreshAll').addEventListener('click', async () => {
     showToast('Aktualisiere Kurse & Portfolio…');
     await refreshAllData();
@@ -1710,6 +1746,7 @@ async function init() {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
   loadLocalState();
+  applyPrivacyState();
   updateAuthUi();
   wireEvents();
   renderAll();
