@@ -1296,8 +1296,11 @@ function renderStandardPosRow(pos) {
     meta = pos.note ? `${dirLabel} • ${escapeHtml(pos.note)}` : dirLabel;
   } else if (pos.type === 'loan') {
     const parts = [];
-    if (pos.monthlyRate > 0) parts.push(`Rate: ${fmtEuro(pos.monthlyRate)}/Monat`);
-    if (pos.rate > 0) parts.push(`${fmtNumber(pos.rate, 2)} % p.a.`);
+    if (pos.monthlyRate > 0) parts.push(`Rate: ${fmtEuro(pos.monthlyRate)}/Monat (am ${pos.dayOfMonth || 1}.)`);
+    if (pos.rate > 0) {
+      const monthlyInterest = (Number(pos.amount) || 0) * (Number(pos.rate) / 100 / 12);
+      parts.push(`${fmtNumber(pos.rate, 2)} % p.a. (~${fmtEuro(monthlyInterest)} Zins/Monat)`);
+    }
     if (pos.balloon > 0) parts.push(`Schlussrate: ${fmtEuro(pos.balloon)}`);
     if (pos.endDate) {
       const [y, m] = String(pos.endDate).split('-');
@@ -1557,6 +1560,7 @@ window.openEditPosition = function (id) {
     document.getElementById('loanRate').value = pos.rate ?? '';
     document.getElementById('loanMonthlyRate').value = pos.monthlyRate ?? '';
     document.getElementById('loanBalloon').value = pos.balloon ?? '';
+    document.getElementById('loanDayOfMonth').value = pos.dayOfMonth || 1;
     document.getElementById('loanEndDate').value = pos.endDate || '';
     document.getElementById('loanNote').value = pos.note || '';
   }
@@ -1625,6 +1629,10 @@ function handlePositionSubmit(e) {
     payload.monthlyRate = lm !== '' ? Number(lm) : null;
     const lb = document.getElementById('loanBalloon').value;
     payload.balloon = lb !== '' ? Number(lb) : null;
+    const loanDay = Math.min(28, Math.max(1, parseInt(document.getElementById('loanDayOfMonth').value, 10) || 1));
+    payload.dayOfMonth = loanDay;
+    const existingLoan = id ? state.positions.find(p => p.id === id) : null;
+    payload.lastBookedYm = existingLoan?.lastBookedYm || getInitialLastBookedYm(loanDay);
     payload.endDate = document.getElementById('loanEndDate').value || '';
     payload.note = document.getElementById('loanNote').value.trim();
   }
@@ -1778,6 +1786,46 @@ function processSparplans() {
   }
 }
 
+function processLoans() {
+  const now = new Date();
+  const curY = now.getFullYear();
+  const curM = now.getMonth() + 1;
+  const curD = now.getDate();
+
+  let changed = false;
+  const bookedMsgs = [];
+
+  for (const pos of state.positions) {
+    if (pos.type !== 'loan' || !(pos.amount > 0) || !(pos.monthlyRate > 0)) continue;
+    const day = Math.min(28, Math.max(1, Number(pos.dayOfMonth) || 1));
+    const annualRate = Number(pos.rate) || 0;
+    let cursor = pos.lastBookedYm || getInitialLastBookedYm(day);
+    let safety = 0;
+
+    while (safety < 24 && pos.amount > 0) {
+      safety++;
+      const candidate = nextYm(cursor);
+      if (pos.endDate && candidate > pos.endDate) break;
+      const [cy, cm] = candidate.split('-').map(Number);
+      const isDue = cy < curY || (cy === curY && (cm < curM || (cm === curM && curD >= day)));
+      if (!isDue) break;
+
+      const interest = pos.amount * (annualRate / 100 / 12);
+      const nextAmount = Math.max(0, Number((pos.amount + interest - pos.monthlyRate).toFixed(2)));
+      pos.amount = nextAmount;
+      pos.lastBookedYm = candidate;
+      cursor = candidate;
+      changed = true;
+      bookedMsgs.push(`${pos.name}: Rest ${fmtEuro(nextAmount)}`);
+    }
+  }
+
+  if (changed) {
+    saveLocalState();
+    showToast(`Kreditrate verbucht (${bookedMsgs.join(', ')})`, 4800);
+  }
+}
+
 function ensureInitialBaselines() {
   let updated = false;
   for (const pos of state.positions) {
@@ -1803,6 +1851,7 @@ async function refreshAllData() {
   ]);
   ensureInitialBaselines();
   processSparplans();
+  processLoans();
   recordSnapshot(false);
   renderAll();
 }
