@@ -1,4 +1,4 @@
-const CACHE_NAME = 'networth-pwa-v12';
+const CACHE_NAME = 'networth-pwa-v13';
 const STATIC_ASSETS = [
   './',
   './index.html',

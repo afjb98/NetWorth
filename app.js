@@ -654,9 +654,28 @@ function computePokemonSummary(rawItems, deletedIdsArr = [], updatedAt = null, s
   savePokemonCache();
 }
 
+function clearPokemonState() {
+  pokemonState = {
+    items: [],
+    totalValueEur: 0,
+    activeCount: 0,
+    totalQty: 0,
+    singlesCount: 0,
+    sealedCount: 0,
+    updatedAt: null,
+    source: 'none'
+  };
+  try {
+    localStorage.removeItem(STORAGE_POKEMON_CACHE_KEY);
+  } catch (e) {}
+}
+
 async function fetchPokemonPortfolioReadOnly() {
   const token = await getValidAccessToken();
-  if (!token) return false;
+  if (!token) {
+    clearPokemonState();
+    return false;
+  }
 
   try {
     const res = await fetch(`${SUPABASE_REST_URL}/owner_vault?id=eq.main&select=items,deleted_ids,updated_at`, {
@@ -665,6 +684,10 @@ async function fetchPokemonPortfolioReadOnly() {
         'Authorization': `Bearer ${token}`
       }
     });
+    if (res.status === 401 || res.status === 403) {
+      clearPokemonState();
+      return false;
+    }
     if (!res.ok) return false;
     const rows = await res.json();
     const vault = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
@@ -674,6 +697,7 @@ async function fetchPokemonPortfolioReadOnly() {
       computePokemonSummary(itemsCopy, vault.deleted_ids, vault.updated_at, 'supabase');
       return true;
     }
+    clearPokemonState();
     return false;
   } catch (e) {
     console.warn('Pokémon Supabase fetch failed:', e);
