@@ -31,11 +31,18 @@ const CONDITION_FACTORS = {
 };
 
 const ASSET_META = {
-  gold: { label: 'Gold', color: '#fbbf24', badgeClass: 'badge-gold' },
+  gold: { label: 'Edelmetalle', color: '#fbbf24', badgeClass: 'badge-gold' },
   etf: { label: 'ETFs', color: '#34d399', badgeClass: 'badge-etf' },
   btc: { label: 'Bitcoin', color: '#f97316', badgeClass: 'badge-btc' },
   cash: { label: 'Cash / Tagesgeld', color: '#38bdf8', badgeClass: 'badge-cash' },
   pokemon: { label: 'Pokémon', color: '#a78bfa', badgeClass: 'badge-pokemon' }
+};
+
+const METAL_LABELS = {
+  gold: 'Gold',
+  silver: 'Silber',
+  platinum: 'Platin',
+  palladium: 'Palladium'
 };
 
 const ISIN_TO_TICKER = {
@@ -82,6 +89,7 @@ let marketRates = {
   goldPrevClose: null,
   goldSparkline: [],
   goldSource: null,
+  metals: {}, // gold|silver|platinum|palladium -> { eurPerGram, eurPerOz, periods }
   btcEur: null,
   btcPeriods: {},
   btcChangePct: null,
@@ -683,6 +691,9 @@ async function fetchMarketRates() {
     if (res.ok) {
       const data = await res.json();
       marketRates.fileUpdatedAt = data.updatedAt || null;
+      if (data.metals && typeof data.metals === 'object') {
+        marketRates.metals = data.metals;
+      }
       if (data.goldEurPerGram) {
         marketRates.goldEurPerGram = Number(data.goldEurPerGram);
         marketRates.goldEurPerOz = Number(data.goldEurPerOz || (data.goldEurPerGram * TROY_OZ_IN_GRAMS));
@@ -770,10 +781,25 @@ function getEtfUnitPrice(pos) {
   return { price: 0, source: 'Kein Kurs' };
 }
 
+function getMetalRate(metalKey = 'gold') {
+  const key = metalKey || 'gold';
+  const m = marketRates.metals?.[key];
+  if (m && m.eurPerGram > 0) return m;
+  if (key === 'gold' && marketRates.goldEurPerGram > 0) {
+    return {
+      eurPerGram: marketRates.goldEurPerGram,
+      eurPerOz: marketRates.goldEurPerOz,
+      periods: marketRates.goldPeriods
+    };
+  }
+  return null;
+}
+
 function getPositionValueEur(pos) {
   if (pos.type === 'gold') {
     const g = getGoldGrams(pos);
-    return g * (marketRates.goldEurPerGram || 0);
+    const rate = getMetalRate(pos.metal || 'gold');
+    return g * (rate?.eurPerGram || 0);
   }
   if (pos.type === 'etf') {
     const shares = Number(pos.shares) || 0;
@@ -879,9 +905,18 @@ function renderHeroAndKpis(t) {
 
   const share = (val) => (t.totalEur > 0 ? `${((val / t.totalEur) * 100).toFixed(1).replace('.', ',')} %` : '0 %');
 
+  const showPokemon = pokemonState.activeCount > 0 || pokemonState.totalValueEur > 0;
+  document.getElementById('kpiPokemonCard')?.classList.toggle('hidden', !showPokemon);
+  document.getElementById('tabPokemonBtn')?.classList.toggle('hidden', !showPokemon);
+
   document.getElementById('goldTotalValue').textContent = fmtEuro(t.gold);
   document.getElementById('goldShare').textContent = share(t.gold);
-  document.getElementById('goldMeta').textContent = `${fmtNumber(t.goldGrams, 2)} g • ${marketRates.goldEurPerGram ? fmtEuro(marketRates.goldEurPerGram) + '/g' : '— €/g'}`;
+  const silverRate = getMetalRate('silver')?.eurPerGram;
+  const goldRate = getMetalRate('gold')?.eurPerGram;
+  const metalParts = [];
+  if (goldRate) metalParts.push(`Au ${fmtEuro(goldRate)}/g`);
+  if (silverRate) metalParts.push(`Ag ${fmtEuro(silverRate)}/g`);
+  document.getElementById('goldMeta').textContent = metalParts.length > 0 ? metalParts.join(' • ') : `${fmtNumber(t.goldGrams, 2)} g`;
 
   document.getElementById('etfTotalValue').textContent = fmtEuro(t.etf);
   document.getElementById('etfShare').textContent = share(t.etf);
@@ -926,12 +961,13 @@ function renderHeroAndKpis(t) {
 
 function renderAllocationChart(t) {
   const legendEl = document.getElementById('allocationLegend');
+  const showPokemon = pokemonState.activeCount > 0 || pokemonState.totalValueEur > 0;
   const entries = [
     { key: 'gold', val: t.gold },
     { key: 'etf', val: t.etf },
     { key: 'btc', val: t.btc },
     { key: 'cash', val: t.cash },
-    { key: 'pokemon', val: t.pokemon }
+    ...(showPokemon ? [{ key: 'pokemon', val: t.pokemon }] : [])
   ];
 
   legendEl.innerHTML = entries.map(e => {
@@ -1108,8 +1144,17 @@ function renderStandardPosRow(pos) {
 
   if (pos.type === 'gold') {
     const g = getGoldGrams(pos);
-    meta = `${fmtNumber(pos.amount, 3)} ${pos.unit} (${fmtNumber(g, 2)} g Feingold)`;
-    perf = getPeriodPerf(pos, marketRates.goldPeriods, marketRates.goldSparkline, marketRates.goldPrevClose, marketRates.goldChangePct);
+    const metalKey = pos.metal || 'gold';
+    const metalLabel = METAL_LABELS[metalKey] || 'Gold';
+    meta = `${metalLabel} • ${fmtNumber(pos.amount, 3)} ${pos.unit} (${fmtNumber(g, 2)} g Fein)`;
+    const rate = getMetalRate(metalKey);
+    perf = getPeriodPerf(
+      pos,
+      rate?.periods || (metalKey === 'gold' ? marketRates.goldPeriods : {}),
+      metalKey === 'gold' ? marketRates.goldSparkline : [],
+      metalKey === 'gold' ? marketRates.goldPrevClose : null,
+      metalKey === 'gold' ? marketRates.goldChangePct : null
+    );
   } else if (pos.type === 'etf') {
     const { price, source } = getEtfUnitPrice(pos);
     const spText = pos.sparplan?.amountEur > 0
@@ -1344,6 +1389,7 @@ window.openEditPosition = function (id) {
   document.getElementById('posName').value = pos.name || '';
 
   if (pos.type === 'gold') {
+    document.getElementById('goldMetal').value = pos.metal || 'gold';
     document.getElementById('goldAmount').value = pos.amount ?? '';
     document.getElementById('goldUnit').value = pos.unit || 'g';
     document.getElementById('goldPurity').value = pos.purity ?? 1;
@@ -1383,6 +1429,7 @@ function handlePositionSubmit(e) {
   const payload = { id: id || uid(type), type, name };
 
   if (type === 'gold') {
+    payload.metal = document.getElementById('goldMetal').value || 'gold';
     payload.amount = Number(document.getElementById('goldAmount').value) || 0;
     payload.unit = document.getElementById('goldUnit').value;
     payload.purity = Number(document.getElementById('goldPurity').value) || 1;

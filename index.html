@@ -12,9 +12,9 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./style.css?v=11" />
+  <link rel="stylesheet" href="./style.css?v=12" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
-  <script src="./app.js?v=11" defer></script>
+  <script src="./app.js?v=12" defer></script>
 </head>
 <body>
   <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
@@ -70,11 +70,11 @@
     <section class="kpi-grid" aria-label="Vermögensklassen">
       <article class="kpi-card" data-asset-filter="gold">
         <div class="kpi-head">
-          <span class="asset-badge badge-gold">Gold</span>
+          <span class="asset-badge badge-gold">Edelmetalle</span>
           <span id="goldShare" class="kpi-share">0 %</span>
         </div>
         <div id="goldTotalValue" class="kpi-value">0,00 €</div>
-        <div id="goldMeta" class="kpi-sub">0,00 g • — €/g</div>
+        <div id="goldMeta" class="kpi-sub">0 Positionen</div>
       </article>
 
       <article class="kpi-card" data-asset-filter="etf">
@@ -104,7 +104,7 @@
         <div id="cashMeta" class="kpi-sub">0 Konten</div>
       </article>
 
-      <article class="kpi-card" data-asset-filter="pokemon">
+      <article id="kpiPokemonCard" class="kpi-card hidden" data-asset-filter="pokemon">
         <div class="kpi-head">
           <span class="asset-badge badge-pokemon">Pokémon</span>
           <span id="pokemonShare" class="kpi-share">0 %</span>
@@ -157,11 +157,11 @@
       <div class="panel-head wrap-head">
         <div class="tabs" role="tablist" aria-label="Kategorie wählen">
           <button class="tab-btn active" data-tab="all" type="button">Alle</button>
-          <button class="tab-btn" data-tab="gold" type="button">Gold</button>
+          <button class="tab-btn" data-tab="gold" type="button">Edelmetalle</button>
           <button class="tab-btn" data-tab="etf" type="button">ETFs</button>
           <button class="tab-btn" data-tab="btc" type="button">Bitcoin</button>
           <button class="tab-btn" data-tab="cash" type="button">Cash</button>
-          <button class="tab-btn" data-tab="pokemon" type="button">Pokémon</button>
+          <button id="tabPokemonBtn" class="tab-btn hidden" data-tab="pokemon" type="button">Pokémon</button>
         </div>
         <div class="tab-actions">
           <div class="perf-range-group" role="group" aria-label="Performance-Zeitraum">
@@ -193,7 +193,7 @@
         <label class="field">
           <span>Anlageklasse</span>
           <select id="posType" required>
-            <option value="gold">Gold (Barren / Münze)</option>
+            <option value="gold">Edelmetall (Gold, Silber, Platin, Palladium)</option>
             <option value="etf">ETF / Aktie</option>
             <option value="btc">Bitcoin (BTC / Sats)</option>
             <option value="cash">Tagesgeld / Cash</option>
@@ -205,8 +205,17 @@
           <input id="posName" type="text" placeholder="z. B. Krügerrand 1 oz oder FTSE All-World" required />
         </label>
 
-        <!-- Gold fields -->
+        <!-- Edelmetalle fields -->
         <div id="fieldsGold" class="type-fields">
+          <label class="field">
+            <span>Metall</span>
+            <select id="goldMetal">
+              <option value="gold">Gold (Au)</option>
+              <option value="silver">Silber (Ag)</option>
+              <option value="platinum">Platin (Pt)</option>
+              <option value="palladium">Palladium (Pd)</option>
+            </select>
+          </label>
           <div class="two-col">
             <label class="field">
               <span>Menge</span>

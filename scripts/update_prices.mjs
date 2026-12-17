@@ -125,20 +125,33 @@ async function main() {
     console.warn('EURUSD=X failed:', e.message);
   }
 
-  let goldEurPerOz = existing.goldEurPerOz ?? null;
-  let goldEurPerGram = existing.goldEurPerGram ?? null;
-  let goldPeriods = existing.goldPeriods ?? {};
-  try {
-    const { intraday, daily } = await fetchAssetWithPeriods('GC=F');
-    const factor = intraday.currency === 'USD' && eurUsd ? 1 / (eurUsd * TROY_OZ_IN_GRAMS) : 1 / TROY_OZ_IN_GRAMS;
-    if (intraday.currency !== 'USD' || eurUsd) {
-      goldEurPerGram = Number((intraday.price * factor).toFixed(2));
-      goldEurPerOz = Number((goldEurPerGram * TROY_OZ_IN_GRAMS).toFixed(2));
-      goldPeriods = buildPeriodsMap(intraday, daily, factor, 2);
+  const METAL_SYMBOLS = {
+    gold: 'GC=F',
+    silver: 'SI=F',
+    platinum: 'PL=F',
+    palladium: 'PA=F'
+  };
+
+  const metals = { ...(existing.metals || {}) };
+  for (const [metalKey, sym] of Object.entries(METAL_SYMBOLS)) {
+    try {
+      const { intraday, daily } = await fetchAssetWithPeriods(sym);
+      const factor = intraday.currency === 'USD' && eurUsd ? 1 / (eurUsd * TROY_OZ_IN_GRAMS) : 1 / TROY_OZ_IN_GRAMS;
+      if (intraday.currency !== 'USD' || eurUsd) {
+        const eurPerGram = Number((intraday.price * factor).toFixed(4));
+        const eurPerOz = Number((eurPerGram * TROY_OZ_IN_GRAMS).toFixed(2));
+        const periods = buildPeriodsMap(intraday, daily, factor, metalKey === 'silver' ? 4 : 2);
+        metals[metalKey] = { eurPerGram, eurPerOz, periods };
+        console.log(`Updated metal ${metalKey} (${sym}): ${eurPerGram} EUR/g`);
+      }
+    } catch (e) {
+      console.warn(`Metal ${metalKey} (${sym}) failed:`, e.message);
     }
-  } catch (e) {
-    console.warn('Gold (GC=F) failed:', e.message);
   }
+
+  const goldEurPerOz = metals.gold?.eurPerOz ?? existing.goldEurPerOz ?? null;
+  const goldEurPerGram = metals.gold?.eurPerGram ?? existing.goldEurPerGram ?? null;
+  const goldPeriods = metals.gold?.periods ?? existing.goldPeriods ?? {};
 
   let btcEur = existing.btcEur ?? null;
   let btcPeriods = existing.btcPeriods ?? {};
@@ -179,6 +192,7 @@ async function main() {
     goldEurPerOz,
     goldEurPerGram,
     goldPeriods,
+    metals,
     btcEur,
     btcPeriods,
     etfs
