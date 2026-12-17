@@ -12,9 +12,9 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./style.css?v=16" />
+  <link rel="stylesheet" href="./style.css?v=17" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
-  <script src="./app.js?v=16" defer></script>
+  <script src="./app.js?v=17" defer></script>
 </head>
 <body>
   <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
@@ -346,12 +346,22 @@
         <div id="fieldsLoan" class="type-fields hidden">
           <div class="two-col">
             <label class="field">
-              <span>Aktuelle Restschuld (EUR)</span>
-              <input id="loanAmount" type="number" step="any" min="0" placeholder="z. B. 14500" />
+              <span>Finanzierungssumme / Kreditsumme (EUR)</span>
+              <input id="loanPrincipal" type="number" step="any" min="0" placeholder="z. B. 25000" />
             </label>
             <label class="field">
               <span>Zinssatz % p.a. (optional)</span>
               <input id="loanRate" type="number" step="0.01" min="0" placeholder="z. B. 3.99" />
+            </label>
+          </div>
+          <div class="two-col">
+            <label class="field">
+              <span>Startmonat</span>
+              <input id="loanStartDate" type="month" />
+            </label>
+            <label class="field">
+              <span>Laufzeit (Monate)</span>
+              <input id="loanDurationMonths" type="number" step="1" min="1" max="600" placeholder="z. B. 48" />
             </label>
           </div>
           <div class="two-col">
@@ -370,14 +380,11 @@
               <input id="loanDayOfMonth" type="number" step="1" min="1" max="28" value="1" />
             </label>
             <label class="field">
-              <span>Laufzeitende (optional)</span>
-              <input id="loanEndDate" type="month" />
+              <span>Notiz (optional)</span>
+              <input id="loanNote" type="text" placeholder="z. B. Autobank" />
             </label>
           </div>
-          <label class="field">
-            <span>Notiz (optional)</span>
-            <input id="loanNote" type="text" placeholder="z. B. Autobank" />
-          </label>
+          <div id="loanCalcPreview" class="panel-sub hidden"></div>
         </div>
 
         <div class="modal-actions">

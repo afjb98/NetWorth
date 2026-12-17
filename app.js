@@ -837,6 +837,72 @@ function getMetalRate(metalKey = 'gold') {
   return null;
 }
 
+function addMonthsYm(ym, delta) {
+  const [y, m] = String(ym).split('-').map(Number);
+  if (!y || !m) return '';
+  const total = (y * 12 + (m - 1)) + delta;
+  const ny = Math.floor(total / 12);
+  const nm = (total % 12) + 1;
+  return `${ny}-${String(nm).padStart(2, '0')}`;
+}
+
+function getLoanMetrics(pos) {
+  const principal = Math.abs(Number(pos.principal) || 0);
+  const annualRate = Number(pos.rate) || 0;
+  const monthlyRate = Number(pos.monthlyRate) || 0;
+  const durationMonths = parseInt(pos.durationMonths, 10) || 0;
+  const day = Math.min(28, Math.max(1, Number(pos.dayOfMonth) || 1));
+
+  if (!(principal > 0)) {
+    const remaining = Math.abs(Number(pos.amount) || 0);
+    return {
+      remaining,
+      principal: 0,
+      paidMonths: 0,
+      durationMonths,
+      endDate: pos.endDate || '',
+      monthlyInterest: remaining * (annualRate / 100 / 12)
+    };
+  }
+
+  const now = new Date();
+  const curY = now.getFullYear();
+  const curM = now.getMonth() + 1;
+  const curD = now.getDate();
+  const startYm = pos.startDate || formatYm(curY, curM);
+  const [sy, sm] = startYm.split('-').map(Number);
+
+  let elapsed = 0;
+  if (sy && sm) {
+    const diff = (curY - sy) * 12 + (curM - sm);
+    if (diff > 0) {
+      elapsed = diff + (curD >= day ? 1 : 0);
+    } else if (diff === 0 && curD >= day) {
+      elapsed = 1;
+    }
+  }
+  const paidMonths = durationMonths > 0 ? Math.min(elapsed, durationMonths) : elapsed;
+
+  let balance = principal;
+  if (monthlyRate > 0) {
+    for (let i = 0; i < paidMonths && balance > 0; i++) {
+      const interest = balance * (annualRate / 100 / 12);
+      balance = Math.max(0, balance + interest - monthlyRate);
+    }
+  }
+
+  const remaining = Number(balance.toFixed(2));
+  const endDate = durationMonths > 0 ? addMonthsYm(startYm, durationMonths - 1) : (pos.endDate || '');
+  return {
+    remaining,
+    principal,
+    paidMonths,
+    durationMonths,
+    endDate,
+    monthlyInterest: remaining * (annualRate / 100 / 12)
+  };
+}
+
 function getPositionValueEur(pos) {
   if (pos.type === 'gold') {
     const g = getGoldGrams(pos);
@@ -858,7 +924,7 @@ function getPositionValueEur(pos) {
     return pos.direction === 'owed' ? -amt : amt;
   }
   if (pos.type === 'loan') {
-    return Math.abs(Number(pos.amount) || 0);
+    return getLoanMetrics(pos).remaining;
   }
   return 0;
 }
@@ -1295,16 +1361,20 @@ function renderStandardPosRow(pos) {
     const dirLabel = pos.direction === 'owed' ? 'Schulden (−)' : 'Verliehenes Geld (+)';
     meta = pos.note ? `${dirLabel} • ${escapeHtml(pos.note)}` : dirLabel;
   } else if (pos.type === 'loan') {
+    const lm = getLoanMetrics(pos);
     const parts = [];
+    if (lm.principal > 0) parts.push(`Kreditsumme: ${fmtEuro(lm.principal)}`);
     if (pos.monthlyRate > 0) parts.push(`Rate: ${fmtEuro(pos.monthlyRate)}/Monat (am ${pos.dayOfMonth || 1}.)`);
     if (pos.rate > 0) {
-      const monthlyInterest = (Number(pos.amount) || 0) * (Number(pos.rate) / 100 / 12);
-      parts.push(`${fmtNumber(pos.rate, 2)} % p.a. (~${fmtEuro(monthlyInterest)} Zins/Monat)`);
+      parts.push(`${fmtNumber(pos.rate, 2)} % p.a. (~${fmtEuro(lm.monthlyInterest)} Zins/Monat)`);
+    }
+    if (lm.durationMonths > 0) {
+      parts.push(`${lm.paidMonths}/${lm.durationMonths} Mon.`);
     }
     if (pos.balloon > 0) parts.push(`Schlussrate: ${fmtEuro(pos.balloon)}`);
-    if (pos.endDate) {
-      const [y, m] = String(pos.endDate).split('-');
-      parts.push(`bis ${m && y ? `${m}/${y}` : pos.endDate}`);
+    if (lm.endDate) {
+      const [y, m] = String(lm.endDate).split('-');
+      parts.push(`bis ${m && y ? `${m}/${y}` : lm.endDate}`);
     }
     if (pos.note) parts.push(escapeHtml(pos.note));
     meta = parts.length > 0 ? parts.join(' • ') : 'Finanzierung / Restschuld';
@@ -1482,6 +1552,34 @@ function syncTypeFieldsVisibility() {
   document.getElementById('fieldsCash').classList.toggle('hidden', type !== 'cash');
   document.getElementById('fieldsDebt').classList.toggle('hidden', type !== 'debt');
   document.getElementById('fieldsLoan').classList.toggle('hidden', type !== 'loan');
+  if (type === 'loan') updateLoanPreview();
+}
+
+function updateLoanPreview() {
+  const el = document.getElementById('loanCalcPreview');
+  if (!el) return;
+  const principal = Math.abs(Number(document.getElementById('loanPrincipal').value) || 0);
+  if (!(principal > 0)) {
+    el.classList.add('hidden');
+    return;
+  }
+  const metrics = getLoanMetrics({
+    principal,
+    rate: Number(document.getElementById('loanRate').value) || 0,
+    startDate: document.getElementById('loanStartDate').value || todayIso().slice(0, 7),
+    durationMonths: parseInt(document.getElementById('loanDurationMonths').value, 10) || 0,
+    monthlyRate: Number(document.getElementById('loanMonthlyRate').value) || 0,
+    dayOfMonth: parseInt(document.getElementById('loanDayOfMonth').value, 10) || 1
+  });
+  const endText = metrics.endDate
+    ? ` • Ende: ${metrics.endDate.split('-').reverse().join('/')}`
+    : '';
+  const durText = metrics.durationMonths > 0
+    ? ` • ${metrics.paidMonths}/${metrics.durationMonths} Monate`
+    : '';
+  el.textContent = `Berechnete Restschuld heute: ${fmtEuro(metrics.remaining)}${durText}${endText}`;
+  el.style.color = '#c084fc';
+  el.classList.remove('hidden');
 }
 
 function handleIsinInput() {
@@ -1518,6 +1616,8 @@ function openAddPosition(defaultType = null) {
     typeEl.value = activeTab;
   }
   document.getElementById('goldPurity').value = '1';
+  document.getElementById('loanStartDate').value = todayIso().slice(0, 7);
+  document.getElementById('loanDayOfMonth').value = '1';
   syncTypeFieldsVisibility();
   document.getElementById('positionModal').classList.remove('hidden');
 }
@@ -1556,12 +1656,13 @@ window.openEditPosition = function (id) {
     document.getElementById('debtAmount').value = pos.amount ?? '';
     document.getElementById('debtNote').value = pos.note || '';
   } else if (pos.type === 'loan') {
-    document.getElementById('loanAmount').value = pos.amount ?? '';
+    document.getElementById('loanPrincipal').value = pos.principal ?? pos.amount ?? '';
     document.getElementById('loanRate').value = pos.rate ?? '';
+    document.getElementById('loanStartDate').value = pos.startDate || (pos.addedAt ? pos.addedAt.slice(0, 7) : todayIso().slice(0, 7));
+    document.getElementById('loanDurationMonths').value = pos.durationMonths ?? '';
     document.getElementById('loanMonthlyRate').value = pos.monthlyRate ?? '';
     document.getElementById('loanBalloon').value = pos.balloon ?? '';
     document.getElementById('loanDayOfMonth').value = pos.dayOfMonth || 1;
-    document.getElementById('loanEndDate').value = pos.endDate || '';
     document.getElementById('loanNote').value = pos.note || '';
   }
 
@@ -1622,18 +1723,21 @@ function handlePositionSubmit(e) {
     payload.amount = Math.abs(Number(document.getElementById('debtAmount').value) || 0);
     payload.note = document.getElementById('debtNote').value.trim();
   } else if (type === 'loan') {
-    payload.amount = Math.abs(Number(document.getElementById('loanAmount').value) || 0);
+    const principal = Math.abs(Number(document.getElementById('loanPrincipal').value) || 0);
+    payload.principal = principal;
     const lr = document.getElementById('loanRate').value;
     payload.rate = lr !== '' ? Number(lr) : null;
+    payload.startDate = document.getElementById('loanStartDate').value || todayIso().slice(0, 7);
+    const ld = parseInt(document.getElementById('loanDurationMonths').value, 10);
+    payload.durationMonths = ld > 0 ? ld : null;
     const lm = document.getElementById('loanMonthlyRate').value;
     payload.monthlyRate = lm !== '' ? Number(lm) : null;
     const lb = document.getElementById('loanBalloon').value;
     payload.balloon = lb !== '' ? Number(lb) : null;
     const loanDay = Math.min(28, Math.max(1, parseInt(document.getElementById('loanDayOfMonth').value, 10) || 1));
     payload.dayOfMonth = loanDay;
-    const existingLoan = id ? state.positions.find(p => p.id === id) : null;
-    payload.lastBookedYm = existingLoan?.lastBookedYm || getInitialLastBookedYm(loanDay);
-    payload.endDate = document.getElementById('loanEndDate').value || '';
+    payload.endDate = payload.durationMonths ? addMonthsYm(payload.startDate, payload.durationMonths - 1) : '';
+    payload.amount = getLoanMetrics(payload).remaining;
     payload.note = document.getElementById('loanNote').value.trim();
   }
 
@@ -1796,7 +1900,7 @@ function processLoans() {
   const bookedMsgs = [];
 
   for (const pos of state.positions) {
-    if (pos.type !== 'loan' || !(pos.amount > 0) || !(pos.monthlyRate > 0)) continue;
+    if (pos.type !== 'loan' || pos.principal > 0 || !(pos.amount > 0) || !(pos.monthlyRate > 0)) continue;
     const day = Math.min(28, Math.max(1, Number(pos.dayOfMonth) || 1));
     const annualRate = Number(pos.rate) || 0;
     let cursor = pos.lastBookedYm || getInitialLastBookedYm(day);
@@ -1863,6 +1967,9 @@ function wireEvents() {
   document.getElementById('btnCancelPosition').addEventListener('click', () => document.getElementById('positionModal').classList.add('hidden'));
   document.getElementById('posType').addEventListener('change', syncTypeFieldsVisibility);
   document.getElementById('etfIsin').addEventListener('input', handleIsinInput);
+  ['loanPrincipal', 'loanRate', 'loanStartDate', 'loanDurationMonths', 'loanMonthlyRate', 'loanDayOfMonth'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', updateLoanPreview);
+  });
   document.getElementById('positionForm').addEventListener('submit', handlePositionSubmit);
 
   document.getElementById('btnTogglePrivacy').addEventListener('click', togglePrivacyMode);
