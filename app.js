@@ -16,6 +16,7 @@ const STORAGE_SESSION_KEY = 'networth_supabase_session_v1';
 const STORAGE_POKEMON_CACHE_KEY = 'networth_pokemon_cache_v1';
 const STORAGE_COLLAPSED_KEY = 'networth_collapsed_groups_v1';
 const STORAGE_PRIVACY_KEY = 'networth_privacy_blur_v1';
+const STORAGE_INCLUDE_LOANS_KEY = 'networth_include_loans_v1';
 
 const TROY_OZ_IN_GRAMS = 31.1034768;
 const SATS_PER_BTC = 100_000_000;
@@ -36,6 +37,7 @@ const ASSET_META = {
   btc: { label: 'Bitcoin', color: '#f97316', badgeClass: 'badge-btc' },
   cash: { label: 'Cash / Tagesgeld', color: '#38bdf8', badgeClass: 'badge-cash' },
   debt: { label: 'Verliehen / Schulden', color: '#fb7185', badgeClass: 'badge-debt' },
+  loan: { label: 'Finanzierungen', color: '#c084fc', badgeClass: 'badge-loan' },
   pokemon: { label: 'Pokémon', color: '#a78bfa', badgeClass: 'badge-pokemon' }
 };
 
@@ -129,6 +131,21 @@ let isPrivacyBlurred = false;
 try {
   isPrivacyBlurred = localStorage.getItem(STORAGE_PRIVACY_KEY) === '1';
 } catch (e) { isPrivacyBlurred = false; }
+
+let includeLoansInNetWorth = false;
+try {
+  includeLoansInNetWorth = localStorage.getItem(STORAGE_INCLUDE_LOANS_KEY) === '1';
+} catch (e) { includeLoansInNetWorth = false; }
+
+window.toggleIncludeLoansInNetWorth = function (event) {
+  if (event) event.stopPropagation();
+  includeLoansInNetWorth = !includeLoansInNetWorth;
+  try {
+    localStorage.setItem(STORAGE_INCLUDE_LOANS_KEY, includeLoansInNetWorth ? '1' : '0');
+  } catch (e) {}
+  renderAll();
+  showToast(includeLoansInNetWorth ? 'Finanzierungen werden vom Gesamtvermögen abgezogen' : 'Finanzierungen im Gesamtvermögen ausgeblendet');
+};
 
 const EYE_OPEN_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
 const EYE_OFF_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>`;
@@ -840,6 +857,9 @@ function getPositionValueEur(pos) {
     const amt = Math.abs(Number(pos.amount) || 0);
     return pos.direction === 'owed' ? -amt : amt;
   }
+  if (pos.type === 'loan') {
+    return Math.abs(Number(pos.amount) || 0);
+  }
   return 0;
 }
 
@@ -856,6 +876,10 @@ function calculateTotals() {
   let debtLent = 0;
   let debtOwed = 0;
   let debtCount = 0;
+  let loanRemaining = 0;
+  let loanMonthly = 0;
+  let loanBalloon = 0;
+  let loanCount = 0;
 
   for (const pos of state.positions) {
     const val = getPositionValueEur(pos);
@@ -876,13 +900,24 @@ function calculateTotals() {
       if (val >= 0) debtLent += val;
       else debtOwed += Math.abs(val);
       debtCount++;
+    } else if (pos.type === 'loan') {
+      loanRemaining += val;
+      loanMonthly += Number(pos.monthlyRate) || 0;
+      loanBalloon += Number(pos.balloon) || 0;
+      loanCount++;
     }
   }
 
   const pokemon = Number(pokemonState.totalValueEur) || 0;
-  const totalEur = gold + etf + btc + cash + debt + pokemon;
+  const loanImpact = includeLoansInNetWorth ? -loanRemaining : 0;
+  const totalEur = gold + etf + btc + cash + debt + loanImpact + pokemon;
 
-  return { gold, goldGrams, etf, etfCount, btc, btcAmount, cash, cashCount, debt, debtLent, debtOwed, debtCount, pokemon, totalEur };
+  return {
+    gold, goldGrams, etf, etfCount, btc, btcAmount, cash, cashCount,
+    debt, debtLent, debtOwed, debtCount,
+    loanRemaining, loanMonthly, loanBalloon, loanCount,
+    pokemon, totalEur
+  };
 }
 
 // ============================================================
@@ -986,6 +1021,28 @@ function renderHeroAndKpis(t) {
       if (t.debtLent > 0) parts.push(`+${fmtEuro(t.debtLent)}`);
       if (t.debtOwed > 0) parts.push(`−${fmtEuro(t.debtOwed)}`);
       debtMetaEl.textContent = parts.length > 0 ? parts.join(' • ') : `${t.debtCount} Einträge`;
+    }
+  }
+
+  const loanValEl = document.getElementById('loanTotalValue');
+  if (loanValEl) {
+    const shownLoan = includeLoansInNetWorth ? -t.loanRemaining : t.loanRemaining;
+    loanValEl.textContent = fmtEuro(shownLoan);
+    loanValEl.classList.toggle('val-negative', includeLoansInNetWorth && t.loanRemaining > 0);
+  }
+  const loanShareEl = document.getElementById('loanShare');
+  if (loanShareEl) {
+    loanShareEl.textContent = includeLoansInNetWorth ? 'Im NetWorth' : 'Ausgeblendet';
+  }
+  const loanMetaEl = document.getElementById('loanMeta');
+  if (loanMetaEl) {
+    if (t.loanCount === 0) {
+      loanMetaEl.textContent = '0 Kredite';
+    } else {
+      const parts = [];
+      if (t.loanMonthly > 0) parts.push(`${fmtEuro(t.loanMonthly)}/Monat`);
+      if (t.loanBalloon > 0) parts.push(`Schlussrate ${fmtEuro(t.loanBalloon)}`);
+      loanMetaEl.textContent = parts.length > 0 ? parts.join(' • ') : `${t.loanCount} ${t.loanCount === 1 ? 'Kredit' : 'Kredite'}`;
     }
   }
 
@@ -1237,6 +1294,17 @@ function renderStandardPosRow(pos) {
   } else if (pos.type === 'debt') {
     const dirLabel = pos.direction === 'owed' ? 'Schulden (−)' : 'Verliehenes Geld (+)';
     meta = pos.note ? `${dirLabel} • ${escapeHtml(pos.note)}` : dirLabel;
+  } else if (pos.type === 'loan') {
+    const parts = [];
+    if (pos.monthlyRate > 0) parts.push(`Rate: ${fmtEuro(pos.monthlyRate)}/Monat`);
+    if (pos.rate > 0) parts.push(`${fmtNumber(pos.rate, 2)} % p.a.`);
+    if (pos.balloon > 0) parts.push(`Schlussrate: ${fmtEuro(pos.balloon)}`);
+    if (pos.endDate) {
+      const [y, m] = String(pos.endDate).split('-');
+      parts.push(`bis ${m && y ? `${m}/${y}` : pos.endDate}`);
+    }
+    if (pos.note) parts.push(escapeHtml(pos.note));
+    meta = parts.length > 0 ? parts.join(' • ') : 'Finanzierung / Restschuld';
   }
 
   if (activePerfRange === 'APP' && perf.diffEur != null) {
@@ -1261,7 +1329,7 @@ function renderStandardPosRow(pos) {
       </div>
       <div class="pos-right">
         ${perfHtml}
-        <div class="pos-val${pos.type === 'debt' ? (val < 0 ? ' val-negative' : (val > 0 ? ' val-positive' : '')) : ''}">${fmtEuroSup(val)}</div>
+        <div class="pos-val${pos.type === 'debt' ? (val < 0 ? ' val-negative' : (val > 0 ? ' val-positive' : '')) : (pos.type === 'loan' && includeLoansInNetWorth && val > 0 ? ' val-negative' : '')}">${fmtEuroSup(pos.type === 'loan' && includeLoansInNetWorth ? -val : val)}</div>
         <div class="btn-row">
           <button class="ghost-btn" type="button" onclick="openEditPosition('${pos.id}')">Bearbeiten</button>
           <button class="danger-btn" type="button" onclick="deletePosition('${pos.id}')">✕</button>
@@ -1274,6 +1342,9 @@ function renderStandardPosRow(pos) {
 function renderGroupWrapper(groupKey, countLabel, totalVal, innerHtml) {
   const isCollapsed = Boolean(collapsedGroups[groupKey]);
   const meta = ASSET_META[groupKey];
+  const loanToggleHtml = groupKey === 'loan'
+    ? `<button type="button" class="loan-toggle-btn ${includeLoansInNetWorth ? 'active' : ''}" onclick="toggleIncludeLoansInNetWorth(event)">${includeLoansInNetWorth ? 'Im NetWorth: Abgezogen' : 'Im NetWorth: Aus'}</button>`
+    : '';
   return `
     <div class="asset-group ${isCollapsed ? 'collapsed' : ''}">
       <button class="asset-group-head" type="button" onclick="toggleAssetGroup('${groupKey}')">
@@ -1282,6 +1353,7 @@ function renderGroupWrapper(groupKey, countLabel, totalVal, innerHtml) {
           <span class="asset-group-count">${countLabel}</span>
         </div>
         <div class="asset-group-right">
+          ${loanToggleHtml}
           <span class="asset-group-total">${fmtEuro(totalVal)}</span>
           <span class="asset-group-chevron">▾</span>
         </div>
@@ -1297,14 +1369,15 @@ function renderPositionsList() {
   const container = document.getElementById('positionsContainer');
   const groups = [];
 
-  for (const type of ['etf', 'gold', 'btc', 'cash', 'debt']) {
+  for (const type of ['etf', 'gold', 'btc', 'cash', 'debt', 'loan']) {
     if (activeTab !== 'all' && activeTab !== type) continue;
     const items = state.positions
       .filter(p => p.type === type)
       .sort((a, b) => getPositionValueEur(b) - getPositionValueEur(a));
 
     if (items.length === 0) continue;
-    const groupTotal = items.reduce((sum, p) => sum + getPositionValueEur(p), 0);
+    const rawGroupTotal = items.reduce((sum, p) => sum + getPositionValueEur(p), 0);
+    const groupTotal = (type === 'loan' && includeLoansInNetWorth) ? -rawGroupTotal : rawGroupTotal;
     const countLabel = `${items.length} ${items.length === 1 ? 'Position' : 'Positionen'}`;
     const innerHtml = items.map(renderStandardPosRow).join('');
     groups.push({ type, total: groupTotal, html: renderGroupWrapper(type, countLabel, groupTotal, innerHtml) });
@@ -1405,6 +1478,7 @@ function syncTypeFieldsVisibility() {
   document.getElementById('fieldsBtc').classList.toggle('hidden', type !== 'btc');
   document.getElementById('fieldsCash').classList.toggle('hidden', type !== 'cash');
   document.getElementById('fieldsDebt').classList.toggle('hidden', type !== 'debt');
+  document.getElementById('fieldsLoan').classList.toggle('hidden', type !== 'loan');
 }
 
 function handleIsinInput() {
@@ -1435,9 +1509,9 @@ function openAddPosition(defaultType = null) {
   document.getElementById('positionModalTitle').textContent = 'Position hinzufügen';
   const typeEl = document.getElementById('posType');
   typeEl.disabled = false;
-  if (defaultType && ['gold', 'etf', 'btc', 'cash', 'debt'].includes(defaultType)) {
+  if (defaultType && ['gold', 'etf', 'btc', 'cash', 'debt', 'loan'].includes(defaultType)) {
     typeEl.value = defaultType;
-  } else if (['gold', 'etf', 'btc', 'cash', 'debt'].includes(activeTab)) {
+  } else if (['gold', 'etf', 'btc', 'cash', 'debt', 'loan'].includes(activeTab)) {
     typeEl.value = activeTab;
   }
   document.getElementById('goldPurity').value = '1';
@@ -1478,6 +1552,13 @@ window.openEditPosition = function (id) {
     document.getElementById('debtDirection').value = pos.direction || 'lent';
     document.getElementById('debtAmount').value = pos.amount ?? '';
     document.getElementById('debtNote').value = pos.note || '';
+  } else if (pos.type === 'loan') {
+    document.getElementById('loanAmount').value = pos.amount ?? '';
+    document.getElementById('loanRate').value = pos.rate ?? '';
+    document.getElementById('loanMonthlyRate').value = pos.monthlyRate ?? '';
+    document.getElementById('loanBalloon').value = pos.balloon ?? '';
+    document.getElementById('loanEndDate').value = pos.endDate || '';
+    document.getElementById('loanNote').value = pos.note || '';
   }
 
   syncTypeFieldsVisibility();
@@ -1536,6 +1617,16 @@ function handlePositionSubmit(e) {
     payload.direction = document.getElementById('debtDirection').value === 'owed' ? 'owed' : 'lent';
     payload.amount = Math.abs(Number(document.getElementById('debtAmount').value) || 0);
     payload.note = document.getElementById('debtNote').value.trim();
+  } else if (type === 'loan') {
+    payload.amount = Math.abs(Number(document.getElementById('loanAmount').value) || 0);
+    const lr = document.getElementById('loanRate').value;
+    payload.rate = lr !== '' ? Number(lr) : null;
+    const lm = document.getElementById('loanMonthlyRate').value;
+    payload.monthlyRate = lm !== '' ? Number(lm) : null;
+    const lb = document.getElementById('loanBalloon').value;
+    payload.balloon = lb !== '' ? Number(lb) : null;
+    payload.endDate = document.getElementById('loanEndDate').value || '';
+    payload.note = document.getElementById('loanNote').value.trim();
   }
 
   if (id) {

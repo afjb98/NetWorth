@@ -12,9 +12,9 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./style.css?v=14" />
+  <link rel="stylesheet" href="./style.css?v=15" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
-  <script src="./app.js?v=14" defer></script>
+  <script src="./app.js?v=15" defer></script>
 </head>
 <body>
   <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
@@ -113,6 +113,15 @@
         <div id="debtMeta" class="kpi-sub">0 Einträge</div>
       </article>
 
+      <article id="kpiLoanCard" class="kpi-card" data-asset-filter="loan">
+        <div class="kpi-head">
+          <span class="asset-badge badge-loan">Finanzierungen</span>
+          <span id="loanShare" class="kpi-share">Ausgeblendet</span>
+        </div>
+        <div id="loanTotalValue" class="kpi-value">0,00 €</div>
+        <div id="loanMeta" class="kpi-sub">0 Kredite</div>
+      </article>
+
       <article id="kpiPokemonCard" class="kpi-card hidden" data-asset-filter="pokemon">
         <div class="kpi-head">
           <span class="asset-badge badge-pokemon">Pokémon</span>
@@ -171,6 +180,7 @@
           <button class="tab-btn" data-tab="btc" type="button">Bitcoin</button>
           <button class="tab-btn" data-tab="cash" type="button">Cash</button>
           <button class="tab-btn" data-tab="debt" type="button">Verliehen / Schulden</button>
+          <button class="tab-btn" data-tab="loan" type="button">Finanzierungen</button>
           <button id="tabPokemonBtn" class="tab-btn hidden" data-tab="pokemon" type="button">Pokémon</button>
         </div>
         <div class="tab-actions">
@@ -208,6 +218,7 @@
             <option value="btc">Bitcoin (BTC / Sats)</option>
             <option value="cash">Tagesgeld / Cash</option>
             <option value="debt">Verliehenes Geld / Schulden</option>
+            <option value="loan">Kredit / Finanzierung</option>
           </select>
         </label>
 
@@ -329,6 +340,40 @@
             <span>Notiz / Fällig am (optional)</span>
             <input id="debtNote" type="text" placeholder="z. B. Rückzahlung Ende Monat" />
           </label>
+        </div>
+
+        <!-- Kredit / Finanzierung fields -->
+        <div id="fieldsLoan" class="type-fields hidden">
+          <div class="two-col">
+            <label class="field">
+              <span>Aktuelle Restschuld (EUR)</span>
+              <input id="loanAmount" type="number" step="any" min="0" placeholder="z. B. 14500" />
+            </label>
+            <label class="field">
+              <span>Zinssatz % p.a. (optional)</span>
+              <input id="loanRate" type="number" step="0.01" min="0" placeholder="z. B. 3.99" />
+            </label>
+          </div>
+          <div class="two-col">
+            <label class="field">
+              <span>Monatliche Rate (EUR)</span>
+              <input id="loanMonthlyRate" type="number" step="any" min="0" placeholder="z. B. 299" />
+            </label>
+            <label class="field">
+              <span>Schlussrate / Ballon (EUR)</span>
+              <input id="loanBalloon" type="number" step="any" min="0" placeholder="z. B. 8000" />
+            </label>
+          </div>
+          <div class="two-col">
+            <label class="field">
+              <span>Laufzeitende (optional)</span>
+              <input id="loanEndDate" type="month" />
+            </label>
+            <label class="field">
+              <span>Notiz (optional)</span>
+              <input id="loanNote" type="text" placeholder="z. B. Autobank" />
+            </label>
+          </div>
         </div>
 
         <div class="modal-actions">
