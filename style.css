@@ -348,6 +348,7 @@ button, .file-btn, .link-btn {
 }
 
 .panel {
+  scroll-margin-top: calc(74px + env(safe-area-inset-top));
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);

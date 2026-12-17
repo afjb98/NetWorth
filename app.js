@@ -1995,8 +1995,18 @@ function wireEvents() {
     card.addEventListener('click', () => {
       const target = card.dataset.assetFilter;
       activeTab = target;
+      if (collapsedGroups[target]) {
+        collapsedGroups[target] = false;
+        try {
+          localStorage.setItem(STORAGE_COLLAPSED_KEY, JSON.stringify(collapsedGroups));
+        } catch (e) {}
+      }
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === target));
       renderPositionsList();
+      document.getElementById('positionsContainer')?.closest('.panel')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+      });
     });
   });
 
