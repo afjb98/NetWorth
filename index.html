@@ -12,9 +12,9 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./style.css?v=13" />
+  <link rel="stylesheet" href="./style.css?v=14" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
-  <script src="./app.js?v=13" defer></script>
+  <script src="./app.js?v=14" defer></script>
 </head>
 <body>
   <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
@@ -104,6 +104,15 @@
         <div id="cashMeta" class="kpi-sub">0 Konten</div>
       </article>
 
+      <article id="kpiDebtCard" class="kpi-card" data-asset-filter="debt">
+        <div class="kpi-head">
+          <span class="asset-badge badge-debt">Verliehen / Schulden</span>
+          <span id="debtShare" class="kpi-share">0 %</span>
+        </div>
+        <div id="debtTotalValue" class="kpi-value">0,00 €</div>
+        <div id="debtMeta" class="kpi-sub">0 Einträge</div>
+      </article>
+
       <article id="kpiPokemonCard" class="kpi-card hidden" data-asset-filter="pokemon">
         <div class="kpi-head">
           <span class="asset-badge badge-pokemon">Pokémon</span>
@@ -161,6 +170,7 @@
           <button class="tab-btn" data-tab="etf" type="button">ETFs</button>
           <button class="tab-btn" data-tab="btc" type="button">Bitcoin</button>
           <button class="tab-btn" data-tab="cash" type="button">Cash</button>
+          <button class="tab-btn" data-tab="debt" type="button">Verliehen / Schulden</button>
           <button id="tabPokemonBtn" class="tab-btn hidden" data-tab="pokemon" type="button">Pokémon</button>
         </div>
         <div class="tab-actions">
@@ -197,6 +207,7 @@
             <option value="etf">ETF / Aktie</option>
             <option value="btc">Bitcoin (BTC / Sats)</option>
             <option value="cash">Tagesgeld / Cash</option>
+            <option value="debt">Verliehenes Geld / Schulden</option>
           </select>
         </label>
 
@@ -297,6 +308,27 @@
               <input id="cashRate" type="number" step="0.01" min="0" placeholder="z. B. 3.0" />
             </label>
           </div>
+        </div>
+
+        <!-- Verliehenes Geld / Schulden fields -->
+        <div id="fieldsDebt" class="type-fields hidden">
+          <div class="two-col">
+            <label class="field">
+              <span>Art</span>
+              <select id="debtDirection">
+                <option value="lent">Verliehenes Geld (+)</option>
+                <option value="owed">Schulden (−)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Betrag in EUR</span>
+              <input id="debtAmount" type="number" step="any" min="0" placeholder="z. B. 500" />
+            </label>
+          </div>
+          <label class="field">
+            <span>Notiz / Fällig am (optional)</span>
+            <input id="debtNote" type="text" placeholder="z. B. Rückzahlung Ende Monat" />
+          </label>
         </div>
 
         <div class="modal-actions">

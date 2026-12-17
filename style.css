@@ -10,6 +10,7 @@
   --etf: #34d399;
   --btc: #f97316;
   --cash: #38bdf8;
+  --debt: #fb7185;
   --pokemon: #a78bfa;
   --danger: #f87171;
   --radius: 16px;
@@ -293,7 +294,11 @@ button, .file-btn, .link-btn {
 .badge-etf { background: rgba(52, 211, 153, 0.16); color: var(--etf); }
 .badge-btc { background: rgba(249, 115, 22, 0.16); color: var(--btc); }
 .badge-cash { background: rgba(56, 189, 248, 0.16); color: var(--cash); }
+.badge-debt { background: rgba(251, 113, 133, 0.16); color: var(--debt); }
 .badge-pokemon { background: rgba(167, 139, 250, 0.16); color: var(--pokemon); }
+
+.val-positive { color: #34d399; }
+.val-negative { color: #fb7185; }
 
 .kpi-share {
   font-size: 0.8rem;

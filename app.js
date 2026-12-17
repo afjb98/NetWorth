@@ -35,6 +35,7 @@ const ASSET_META = {
   etf: { label: 'ETFs', color: '#34d399', badgeClass: 'badge-etf' },
   btc: { label: 'Bitcoin', color: '#f97316', badgeClass: 'badge-btc' },
   cash: { label: 'Cash / Tagesgeld', color: '#38bdf8', badgeClass: 'badge-cash' },
+  debt: { label: 'Verliehen / Schulden', color: '#fb7185', badgeClass: 'badge-debt' },
   pokemon: { label: 'Pokémon', color: '#a78bfa', badgeClass: 'badge-pokemon' }
 };
 
@@ -835,6 +836,10 @@ function getPositionValueEur(pos) {
   if (pos.type === 'cash') {
     return Number(pos.amount) || 0;
   }
+  if (pos.type === 'debt') {
+    const amt = Math.abs(Number(pos.amount) || 0);
+    return pos.direction === 'owed' ? -amt : amt;
+  }
   return 0;
 }
 
@@ -847,6 +852,10 @@ function calculateTotals() {
   let btcAmount = 0;
   let cash = 0;
   let cashCount = 0;
+  let debt = 0;
+  let debtLent = 0;
+  let debtOwed = 0;
+  let debtCount = 0;
 
   for (const pos of state.positions) {
     const val = getPositionValueEur(pos);
@@ -862,13 +871,18 @@ function calculateTotals() {
     } else if (pos.type === 'cash') {
       cash += val;
       cashCount++;
+    } else if (pos.type === 'debt') {
+      debt += val;
+      if (val >= 0) debtLent += val;
+      else debtOwed += Math.abs(val);
+      debtCount++;
     }
   }
 
   const pokemon = Number(pokemonState.totalValueEur) || 0;
-  const totalEur = gold + etf + btc + cash + pokemon;
+  const totalEur = gold + etf + btc + cash + debt + pokemon;
 
-  return { gold, goldGrams, etf, etfCount, btc, btcAmount, cash, cashCount, pokemon, totalEur };
+  return { gold, goldGrams, etf, etfCount, btc, btcAmount, cash, cashCount, debt, debtLent, debtOwed, debtCount, pokemon, totalEur };
 }
 
 // ============================================================
@@ -894,6 +908,7 @@ function recordSnapshot(forceToast = false) {
     etf: Number(totals.etf.toFixed(2)),
     btc: Number(totals.btc.toFixed(2)),
     cash: Number(totals.cash.toFixed(2)),
+    debt: Number(totals.debt.toFixed(2)),
     pokemon: Number(totals.pokemon.toFixed(2))
   };
 
@@ -954,6 +969,26 @@ function renderHeroAndKpis(t) {
   document.getElementById('cashShare').textContent = share(t.cash);
   document.getElementById('cashMeta').textContent = `${t.cashCount} ${t.cashCount === 1 ? 'Konto' : 'Konten'}`;
 
+  const debtValEl = document.getElementById('debtTotalValue');
+  if (debtValEl) {
+    debtValEl.textContent = fmtEuro(t.debt);
+    debtValEl.classList.toggle('val-negative', t.debt < 0);
+    debtValEl.classList.toggle('val-positive', t.debt > 0);
+  }
+  const debtShareEl = document.getElementById('debtShare');
+  if (debtShareEl) debtShareEl.textContent = share(t.debt);
+  const debtMetaEl = document.getElementById('debtMeta');
+  if (debtMetaEl) {
+    if (t.debtCount === 0) {
+      debtMetaEl.textContent = '0 Einträge';
+    } else {
+      const parts = [];
+      if (t.debtLent > 0) parts.push(`+${fmtEuro(t.debtLent)}`);
+      if (t.debtOwed > 0) parts.push(`−${fmtEuro(t.debtOwed)}`);
+      debtMetaEl.textContent = parts.length > 0 ? parts.join(' • ') : `${t.debtCount} Einträge`;
+    }
+  }
+
   document.getElementById('pokemonTotalValue').textContent = fmtEuro(t.pokemon);
   document.getElementById('pokemonShare').textContent = share(t.pokemon);
   document.getElementById('pokemonMeta').textContent = pokemonState.source === 'none'
@@ -971,6 +1006,7 @@ function renderHeroAndKpis(t) {
     { key: 'etf', val: t.etf },
     { key: 'btc', val: t.btc },
     { key: 'cash', val: t.cash },
+    { key: 'debt', val: t.debt },
     { key: 'pokemon', val: t.pokemon }
   ];
   for (const c of classes) {
@@ -991,6 +1027,7 @@ function renderAllocationChart(t) {
     { key: 'etf', val: t.etf },
     { key: 'btc', val: t.btc },
     { key: 'cash', val: t.cash },
+    ...(t.debtCount > 0 || t.debt !== 0 ? [{ key: 'debt', val: t.debt }] : []),
     ...(showPokemon ? [{ key: 'pokemon', val: t.pokemon }] : [])
   ];
 
@@ -1009,11 +1046,14 @@ function renderAllocationChart(t) {
 
   if (typeof Chart === 'undefined') return;
   const ctx = document.getElementById('allocationChart').getContext('2d');
-  const hasAny = t.totalEur > 0;
-  const dataVals = hasAny ? entries.map(e => e.val) : [1];
-  const dataColors = hasAny ? entries.map(e => ASSET_META[e.key].color) : ['rgba(148,163,184,0.2)'];
+  const positiveEntries = entries.filter(e => e.val > 0);
+  const hasAny = positiveEntries.length > 0;
+  const chartLabels = hasAny ? positiveEntries.map(e => ASSET_META[e.key].label) : ['Leer'];
+  const dataVals = hasAny ? positiveEntries.map(e => e.val) : [1];
+  const dataColors = hasAny ? positiveEntries.map(e => ASSET_META[e.key].color) : ['rgba(148,163,184,0.2)'];
 
   if (allocationChartInstance) {
+    allocationChartInstance.data.labels = chartLabels;
     allocationChartInstance.data.datasets[0].data = dataVals;
     allocationChartInstance.data.datasets[0].backgroundColor = dataColors;
     allocationChartInstance.update();
@@ -1023,7 +1063,7 @@ function renderAllocationChart(t) {
   allocationChartInstance = new Chart(ctx, {
     type: 'doughnut',
     data: {
-      labels: hasAny ? entries.map(e => ASSET_META[e.key].label) : ['Leer'],
+      labels: chartLabels,
       datasets: [{
         data: dataVals,
         backgroundColor: dataColors,
@@ -1194,6 +1234,9 @@ function renderStandardPosRow(pos) {
     perf = getPeriodPerf(pos, marketRates.btcPeriods, marketRates.btcSparkline, marketRates.btcPrevClose, marketRates.btcChangePct);
   } else if (pos.type === 'cash') {
     meta = pos.rate > 0 ? `Tagesgeld • ${fmtNumber(pos.rate, 2)} % p.a.` : 'Cash / Tagesgeld';
+  } else if (pos.type === 'debt') {
+    const dirLabel = pos.direction === 'owed' ? 'Schulden (−)' : 'Verliehenes Geld (+)';
+    meta = pos.note ? `${dirLabel} • ${escapeHtml(pos.note)}` : dirLabel;
   }
 
   if (activePerfRange === 'APP' && perf.diffEur != null) {
@@ -1218,7 +1261,7 @@ function renderStandardPosRow(pos) {
       </div>
       <div class="pos-right">
         ${perfHtml}
-        <div class="pos-val">${fmtEuroSup(val)}</div>
+        <div class="pos-val${pos.type === 'debt' ? (val < 0 ? ' val-negative' : (val > 0 ? ' val-positive' : '')) : ''}">${fmtEuroSup(val)}</div>
         <div class="btn-row">
           <button class="ghost-btn" type="button" onclick="openEditPosition('${pos.id}')">Bearbeiten</button>
           <button class="danger-btn" type="button" onclick="deletePosition('${pos.id}')">✕</button>
@@ -1254,7 +1297,7 @@ function renderPositionsList() {
   const container = document.getElementById('positionsContainer');
   const groups = [];
 
-  for (const type of ['etf', 'gold', 'btc', 'cash']) {
+  for (const type of ['etf', 'gold', 'btc', 'cash', 'debt']) {
     if (activeTab !== 'all' && activeTab !== type) continue;
     const items = state.positions
       .filter(p => p.type === type)
@@ -1361,6 +1404,7 @@ function syncTypeFieldsVisibility() {
   document.getElementById('fieldsEtf').classList.toggle('hidden', type !== 'etf');
   document.getElementById('fieldsBtc').classList.toggle('hidden', type !== 'btc');
   document.getElementById('fieldsCash').classList.toggle('hidden', type !== 'cash');
+  document.getElementById('fieldsDebt').classList.toggle('hidden', type !== 'debt');
 }
 
 function handleIsinInput() {
@@ -1391,9 +1435,9 @@ function openAddPosition(defaultType = null) {
   document.getElementById('positionModalTitle').textContent = 'Position hinzufügen';
   const typeEl = document.getElementById('posType');
   typeEl.disabled = false;
-  if (defaultType && ['gold', 'etf', 'btc', 'cash'].includes(defaultType)) {
+  if (defaultType && ['gold', 'etf', 'btc', 'cash', 'debt'].includes(defaultType)) {
     typeEl.value = defaultType;
-  } else if (['gold', 'etf', 'btc', 'cash'].includes(activeTab)) {
+  } else if (['gold', 'etf', 'btc', 'cash', 'debt'].includes(activeTab)) {
     typeEl.value = activeTab;
   }
   document.getElementById('goldPurity').value = '1';
@@ -1430,6 +1474,10 @@ window.openEditPosition = function (id) {
   } else if (pos.type === 'cash') {
     document.getElementById('cashAmount').value = pos.amount ?? '';
     document.getElementById('cashRate').value = pos.rate ?? '';
+  } else if (pos.type === 'debt') {
+    document.getElementById('debtDirection').value = pos.direction || 'lent';
+    document.getElementById('debtAmount').value = pos.amount ?? '';
+    document.getElementById('debtNote').value = pos.note || '';
   }
 
   syncTypeFieldsVisibility();
@@ -1484,6 +1532,10 @@ function handlePositionSubmit(e) {
     payload.amount = Number(document.getElementById('cashAmount').value) || 0;
     const r = document.getElementById('cashRate').value;
     payload.rate = r !== '' ? Number(r) : null;
+  } else if (type === 'debt') {
+    payload.direction = document.getElementById('debtDirection').value === 'owed' ? 'owed' : 'lent';
+    payload.amount = Math.abs(Number(document.getElementById('debtAmount').value) || 0);
+    payload.note = document.getElementById('debtNote').value.trim();
   }
 
   if (id) {
