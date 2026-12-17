@@ -33,6 +33,7 @@ const CONDITION_FACTORS = {
 
 const ASSET_META = {
   gold: { label: 'Edelmetalle', color: '#fbbf24', badgeClass: 'badge-gold' },
+  scrap: { label: 'Bruchmetall', color: '#cbd5e1', badgeClass: 'badge-scrap' },
   etf: { label: 'ETFs', color: '#34d399', badgeClass: 'badge-etf' },
   btc: { label: 'Bitcoin', color: '#f97316', badgeClass: 'badge-btc' },
   cash: { label: 'Cash / Tagesgeld', color: '#38bdf8', badgeClass: 'badge-cash' },
@@ -909,6 +910,12 @@ function getPositionValueEur(pos) {
     const rate = getMetalRate(pos.metal || 'gold');
     return g * (rate?.eurPerGram || 0);
   }
+  if (pos.type === 'scrap') {
+    const g = getGoldGrams(pos);
+    const rate = getMetalRate(pos.metal || 'silver');
+    const discount = Math.min(95, Math.max(0, Number(pos.discountPct) || 0));
+    return g * (rate?.eurPerGram || 0) * (1 - discount / 100);
+  }
   if (pos.type === 'etf') {
     const shares = Number(pos.shares) || 0;
     return shares * getEtfUnitPrice(pos).price;
@@ -932,6 +939,9 @@ function getPositionValueEur(pos) {
 function calculateTotals() {
   let gold = 0;
   let goldGrams = 0;
+  let scrap = 0;
+  let scrapGrams = 0;
+  let scrapCount = 0;
   let etf = 0;
   let etfCount = 0;
   let btc = 0;
@@ -952,6 +962,10 @@ function calculateTotals() {
     if (pos.type === 'gold') {
       gold += val;
       goldGrams += getGoldGrams(pos);
+    } else if (pos.type === 'scrap') {
+      scrap += val;
+      scrapGrams += getGoldGrams(pos);
+      scrapCount++;
     } else if (pos.type === 'etf') {
       etf += val;
       etfCount++;
@@ -976,10 +990,10 @@ function calculateTotals() {
 
   const pokemon = Number(pokemonState.totalValueEur) || 0;
   const loanImpact = includeLoansInNetWorth ? -loanRemaining : 0;
-  const totalEur = gold + etf + btc + cash + debt + loanImpact + pokemon;
+  const totalEur = gold + scrap + etf + btc + cash + debt + loanImpact + pokemon;
 
   return {
-    gold, goldGrams, etf, etfCount, btc, btcAmount, cash, cashCount,
+    gold, goldGrams, scrap, scrapGrams, scrapCount, etf, etfCount, btc, btcAmount, cash, cashCount,
     debt, debtLent, debtOwed, debtCount,
     loanRemaining, loanMonthly, loanBalloon, loanCount,
     pokemon, totalEur
@@ -1006,6 +1020,7 @@ function recordSnapshot(forceToast = false) {
     date: today,
     totalEur: Number(totals.totalEur.toFixed(2)),
     gold: Number(totals.gold.toFixed(2)),
+    scrap: Number(totals.scrap.toFixed(2)),
     etf: Number(totals.etf.toFixed(2)),
     btc: Number(totals.btc.toFixed(2)),
     cash: Number(totals.cash.toFixed(2)),
@@ -1057,6 +1072,17 @@ function renderHeroAndKpis(t) {
   if (goldRate) metalParts.push(`Au ${fmtEuro(goldRate)}/g`);
   if (silverRate) metalParts.push(`Ag ${fmtEuro(silverRate)}/g`);
   document.getElementById('goldMeta').textContent = metalParts.length > 0 ? metalParts.join(' • ') : `${fmtNumber(t.goldGrams, 2)} g`;
+
+  const scrapValEl = document.getElementById('scrapTotalValue');
+  if (scrapValEl) scrapValEl.textContent = fmtEuro(t.scrap);
+  const scrapShareEl = document.getElementById('scrapShare');
+  if (scrapShareEl) scrapShareEl.textContent = share(t.scrap);
+  const scrapMetaEl = document.getElementById('scrapMeta');
+  if (scrapMetaEl) {
+    scrapMetaEl.textContent = t.scrapCount === 0
+      ? '0 Positionen'
+      : `${fmtNumber(t.scrapGrams, 2)} g Fein • ${t.scrapCount} ${t.scrapCount === 1 ? 'Position' : 'Positionen'}`;
+  }
 
   document.getElementById('etfTotalValue').textContent = fmtEuro(t.etf);
   document.getElementById('etfShare').textContent = share(t.etf);
@@ -1126,6 +1152,7 @@ function renderHeroAndKpis(t) {
   bar.innerHTML = '';
   const classes = [
     { key: 'gold', val: t.gold },
+    { key: 'scrap', val: t.scrap },
     { key: 'etf', val: t.etf },
     { key: 'btc', val: t.btc },
     { key: 'cash', val: t.cash },
@@ -1147,6 +1174,7 @@ function renderAllocationChart(t) {
   const showPokemon = pokemonState.activeCount > 0 || pokemonState.totalValueEur > 0;
   const entries = [
     { key: 'gold', val: t.gold },
+    ...(t.scrapCount > 0 || t.scrap > 0 ? [{ key: 'scrap', val: t.scrap }] : []),
     { key: 'etf', val: t.etf },
     { key: 'btc', val: t.btc },
     { key: 'cash', val: t.cash },
@@ -1342,6 +1370,16 @@ function renderStandardPosRow(pos) {
       metalKey === 'gold' ? marketRates.goldPrevClose : null,
       metalKey === 'gold' ? marketRates.goldChangePct : null
     );
+  } else if (pos.type === 'scrap') {
+    const g = getGoldGrams(pos);
+    const metalKey = pos.metal || 'silver';
+    const metalLabel = METAL_LABELS[metalKey] || 'Silber';
+    const purityThousand = Math.round((Number(pos.purity) || 0.925) * 1000);
+    const disc = Number(pos.discountPct) || 0;
+    const discText = disc > 0 ? ` • −${fmtNumber(disc, 1)} % Abschlag` : '';
+    meta = `${metalLabel} ${purityThousand}er • ${fmtNumber(pos.amount, 2)} ${pos.unit} (${fmtNumber(g, 2)} g Fein)${discText}`;
+    const rate = getMetalRate(metalKey);
+    perf = getPeriodPerf(pos, rate?.periods || {}, [], null, null);
   } else if (pos.type === 'etf') {
     const { price, source } = getEtfUnitPrice(pos);
     const spText = pos.sparplan?.amountEur > 0
@@ -1442,7 +1480,7 @@ function renderPositionsList() {
   const container = document.getElementById('positionsContainer');
   const groups = [];
 
-  for (const type of ['etf', 'gold', 'btc', 'cash', 'debt', 'loan']) {
+  for (const type of ['etf', 'gold', 'scrap', 'btc', 'cash', 'debt', 'loan']) {
     if (activeTab !== 'all' && activeTab !== type) continue;
     const items = state.positions
       .filter(p => p.type === type)
@@ -1547,12 +1585,34 @@ function escapeHtml(str) {
 function syncTypeFieldsVisibility() {
   const type = document.getElementById('posType').value;
   document.getElementById('fieldsGold').classList.toggle('hidden', type !== 'gold');
+  document.getElementById('fieldsScrap').classList.toggle('hidden', type !== 'scrap');
   document.getElementById('fieldsEtf').classList.toggle('hidden', type !== 'etf');
   document.getElementById('fieldsBtc').classList.toggle('hidden', type !== 'btc');
   document.getElementById('fieldsCash').classList.toggle('hidden', type !== 'cash');
   document.getElementById('fieldsDebt').classList.toggle('hidden', type !== 'debt');
   document.getElementById('fieldsLoan').classList.toggle('hidden', type !== 'loan');
   if (type === 'loan') updateLoanPreview();
+  if (type === 'scrap') updateScrapPreview();
+}
+
+function updateScrapPreview() {
+  const el = document.getElementById('scrapCalcPreview');
+  if (!el) return;
+  const amt = Number(document.getElementById('scrapAmount').value) || 0;
+  if (!(amt > 0)) {
+    el.classList.add('hidden');
+    return;
+  }
+  const metal = document.getElementById('scrapMetal').value || 'silver';
+  const unit = document.getElementById('scrapUnit').value || 'g';
+  const purity = Number(document.getElementById('scrapPurity').value) || 0.925;
+  const discountPct = Math.min(95, Math.max(0, Number(document.getElementById('scrapDiscount').value) || 0));
+  const fineGrams = getGoldGrams({ amount: amt, unit, purity });
+  const val = getPositionValueEur({ type: 'scrap', metal, amount: amt, unit, purity, discountPct });
+  const discNote = discountPct > 0 ? ` (nach ${fmtNumber(discountPct, 1)} % Abschlag)` : '';
+  el.textContent = `Feingewicht: ${fmtNumber(fineGrams, 2)} g • Wert${discNote}: ${fmtEuro(val)}`;
+  el.style.color = '#cbd5e1';
+  el.classList.remove('hidden');
 }
 
 function updateLoanPreview() {
@@ -1610,12 +1670,16 @@ function openAddPosition(defaultType = null) {
   document.getElementById('positionModalTitle').textContent = 'Position hinzufügen';
   const typeEl = document.getElementById('posType');
   typeEl.disabled = false;
-  if (defaultType && ['gold', 'etf', 'btc', 'cash', 'debt', 'loan'].includes(defaultType)) {
+  if (defaultType && ['gold', 'scrap', 'etf', 'btc', 'cash', 'debt', 'loan'].includes(defaultType)) {
     typeEl.value = defaultType;
-  } else if (['gold', 'etf', 'btc', 'cash', 'debt', 'loan'].includes(activeTab)) {
+  } else if (['gold', 'scrap', 'etf', 'btc', 'cash', 'debt', 'loan'].includes(activeTab)) {
     typeEl.value = activeTab;
   }
   document.getElementById('goldPurity').value = '1';
+  document.getElementById('scrapMetal').value = 'silver';
+  document.getElementById('scrapAlloy').value = '0.925';
+  document.getElementById('scrapPurity').value = '0.925';
+  document.getElementById('scrapDiscount').value = '0';
   document.getElementById('loanStartDate').value = todayIso().slice(0, 7);
   document.getElementById('loanDayOfMonth').value = '1';
   syncTypeFieldsVisibility();
@@ -1638,6 +1702,17 @@ window.openEditPosition = function (id) {
     document.getElementById('goldAmount').value = pos.amount ?? '';
     document.getElementById('goldUnit').value = pos.unit || 'g';
     document.getElementById('goldPurity').value = pos.purity ?? 1;
+  } else if (pos.type === 'scrap') {
+    document.getElementById('scrapMetal').value = pos.metal || 'silver';
+    const pur = Number(pos.purity) || 0.925;
+    const purStr = pur.toFixed(3);
+    const alloyEl = document.getElementById('scrapAlloy');
+    const hasPreset = Array.from(alloyEl.options).some(o => o.value === purStr);
+    alloyEl.value = hasPreset ? purStr : 'custom';
+    document.getElementById('scrapPurity').value = pur;
+    document.getElementById('scrapAmount').value = pos.amount ?? '';
+    document.getElementById('scrapUnit').value = pos.unit || 'g';
+    document.getElementById('scrapDiscount').value = pos.discountPct ?? 0;
   } else if (pos.type === 'etf') {
     document.getElementById('etfTicker').value = pos.ticker || '';
     document.getElementById('etfShares').value = pos.shares ?? '';
@@ -1691,6 +1766,12 @@ function handlePositionSubmit(e) {
     payload.amount = Number(document.getElementById('goldAmount').value) || 0;
     payload.unit = document.getElementById('goldUnit').value;
     payload.purity = Number(document.getElementById('goldPurity').value) || 1;
+  } else if (type === 'scrap') {
+    payload.metal = document.getElementById('scrapMetal').value || 'silver';
+    payload.amount = Number(document.getElementById('scrapAmount').value) || 0;
+    payload.unit = document.getElementById('scrapUnit').value || 'g';
+    payload.purity = Math.min(1, Math.max(0.01, Number(document.getElementById('scrapPurity').value) || 0.925));
+    payload.discountPct = Math.min(95, Math.max(0, Number(document.getElementById('scrapDiscount').value) || 0));
   } else if (type === 'etf') {
     payload.ticker = document.getElementById('etfTicker').value.trim().toUpperCase();
     payload.shares = Number(document.getElementById('etfShares').value) || 0;
@@ -1969,6 +2050,22 @@ function wireEvents() {
   document.getElementById('etfIsin').addEventListener('input', handleIsinInput);
   ['loanPrincipal', 'loanRate', 'loanStartDate', 'loanDurationMonths', 'loanMonthlyRate', 'loanDayOfMonth'].forEach(id => {
     document.getElementById(id)?.addEventListener('input', updateLoanPreview);
+  });
+  document.getElementById('scrapAlloy')?.addEventListener('change', (e) => {
+    if (e.target.value !== 'custom') {
+      document.getElementById('scrapPurity').value = e.target.value;
+    }
+    updateScrapPreview();
+  });
+  document.getElementById('scrapPurity')?.addEventListener('input', () => {
+    const purStr = (Number(document.getElementById('scrapPurity').value) || 0).toFixed(3);
+    const alloyEl = document.getElementById('scrapAlloy');
+    const hasPreset = Array.from(alloyEl.options).some(o => o.value === purStr);
+    alloyEl.value = hasPreset ? purStr : 'custom';
+    updateScrapPreview();
+  });
+  ['scrapMetal', 'scrapAmount', 'scrapUnit', 'scrapDiscount'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', updateScrapPreview);
   });
   document.getElementById('positionForm').addEventListener('submit', handlePositionSubmit);
 
