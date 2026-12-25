@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-25T15:36:57.695Z",
+  "updatedAt": "2026-12-25T21:13:40.514Z",
   "goldEurPerOz": 3403.04,
   "goldEurPerGram": 109.4103,
   "goldPeriods": {
@@ -595,40 +595,40 @@
       }
     }
   },
-  "btcEur": 46145.7,
+  "btcEur": 46281.85,
   "btcPeriods": {
     "1T": {
-      "changePct": 0.47,
+      "changePct": 0.76,
       "prevClose": 45930.93,
       "sparkline": [
         45953.19,
-        46079.48,
-        46284.9,
+        46076.14,
         46236.34,
         46000,
         46137.57,
-        46000,
-        46426.09,
+        46102.85,
         46431.07,
         46461.42,
-        46225.78,
         46552.16,
         46786.64,
-        46803.67,
         47077.01,
         47140.14,
         46954.92,
         47100,
-        46989.45,
         46337.65,
         46410.46,
-        46268.68,
-        46127.14,
-        46145.7
+        46116.53,
+        46223.42,
+        46263.66,
+        46277.47,
+        46290.08,
+        46269.72,
+        46214.57,
+        46281.85
       ]
     },
     "1W": {
-      "changePct": 7.77,
+      "changePct": 8.09,
       "prevClose": 42818.98,
       "sparkline": [
         42818.98,
@@ -638,11 +638,11 @@
         44833.64,
         44034.9,
         45925.97,
-        46145.7
+        46281.85
       ]
     },
     "1M": {
-      "changePct": -15.34,
+      "changePct": -15.09,
       "prevClose": 54504.54,
       "sparkline": [
         54504.54,
@@ -668,11 +668,11 @@
         42025.3,
         44833.64,
         45925.97,
-        46145.7
+        46281.85
       ]
     },
     "YTD": {
-      "changePct": -38.89,
+      "changePct": -38.71,
       "prevClose": 75510.03,
       "sparkline": [
         75510.03,
@@ -698,11 +698,11 @@
         66908.17,
         54504.54,
         46299.04,
-        46145.7
+        46281.85
       ]
     },
     "1J": {
-      "changePct": -37.66,
+      "changePct": -37.48,
       "prevClose": 74027.92,
       "sparkline": [
         74027.92,
@@ -728,7 +728,7 @@
         67956.94,
         56117.07,
         46299.04,
-        46145.7
+        46281.85
       ]
     }
   },
@@ -857,7 +857,7 @@
       },
       "currency": "EUR",
       "name": "Vanguard FTSE All-World U.ETF R",
-      "updatedAt": "2026-12-25T15:36:57.695Z"
+      "updatedAt": "2026-12-25T21:13:40.514Z"
     },
     "EUNL.DE": {
       "price": 131.24,
@@ -983,7 +983,7 @@
       },
       "currency": "EUR",
       "name": "iShsIII-Core MSCI World U.ETF R",
-      "updatedAt": "2026-12-25T15:36:57.695Z"
+      "updatedAt": "2026-12-25T21:13:40.514Z"
     },
     "IS3N.DE": {
       "price": 44.179,
@@ -1109,7 +1109,7 @@
       },
       "currency": "EUR",
       "name": "iShs Core MSCI EM IMI U.ETF   R",
-      "updatedAt": "2026-12-25T15:36:57.695Z"
+      "updatedAt": "2026-12-25T21:13:40.514Z"
     },
     "QDVE.DE": {
       "price": 42.465,
@@ -1235,7 +1235,7 @@
       },
       "currency": "EUR",
       "name": "iShsV-S&P 500 Inf.Te.Sec.U.ETFR",
-      "updatedAt": "2026-12-25T15:36:57.695Z"
+      "updatedAt": "2026-12-25T21:13:40.514Z"
     },
     "VUAA.DE": {
       "price": 133.17,
@@ -1361,7 +1361,7 @@
       },
       "currency": "EUR",
       "name": "Vanguard S&P 500 UCITS ETF    R",
-      "updatedAt": "2026-12-25T15:36:57.695Z"
+      "updatedAt": "2026-12-25T21:13:40.514Z"
     },
     "EXS1.DE": {
       "price": 216.75,
@@ -1486,7 +1486,7 @@
       },
       "currency": "EUR",
       "name": "iShares Core DAX UCITS ETF DE I",
-      "updatedAt": "2026-12-25T15:36:57.695Z"
+      "updatedAt": "2026-12-25T21:13:40.514Z"
     },
     "4GLD.DE": {
       "price": 108.11,
@@ -1612,7 +1612,7 @@
       },
       "currency": "EUR",
       "name": "DT.BOERSE COM. XETRA-GOLD",
-      "updatedAt": "2026-12-25T15:36:57.695Z"
+      "updatedAt": "2026-12-25T21:13:40.514Z"
     },
     "LYP6.DE": {
       "price": 325.4,
@@ -1738,7 +1738,7 @@
       },
       "currency": "EUR",
       "name": "AIS-Amundi Core Stoxx Eur.600 A",
-      "updatedAt": "2026-12-25T15:36:57.695Z"
+      "updatedAt": "2026-12-25T21:13:40.514Z"
     },
     "EUNM.DE": {
       "price": 51.716,
@@ -1862,7 +1862,7 @@
       },
       "currency": "EUR",
       "name": "iShsIII-MSCI EM U.ETF USD(Acc)R",
-      "updatedAt": "2026-12-25T15:36:57.695Z"
+      "updatedAt": "2026-12-25T21:13:40.514Z"
     },
     "SCWX.DE": {
       "price": 12.204,
@@ -1981,7 +1981,7 @@
       },
       "currency": "EUR",
       "name": "Scalable MSCI AC Wld XtrackersA",
-      "updatedAt": "2026-12-25T15:36:57.695Z"
+      "updatedAt": "2026-12-25T21:13:40.514Z"
     },
     "DEZ.DE": {
       "price": 9.685,
@@ -2111,7 +2111,7 @@
       },
       "currency": "EUR",
       "name": "DEUTZ AG                      I",
-      "updatedAt": "2026-12-25T15:36:57.695Z"
+      "updatedAt": "2026-12-25T21:13:40.514Z"
     },
     "ANT": {
       "price": 146.5566,
@@ -2232,7 +2232,7 @@
       },
       "currency": "EUR",
       "name": "Anthropic, PBC",
-      "updatedAt": "2026-12-25T15:36:57.695Z"
+      "updatedAt": "2026-12-25T21:13:40.514Z"
     }
   }
 }
